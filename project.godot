@@ -1,0 +1,18 @@
+; Engine configuration file.
+
+config_version=5
+
+[application]
+
+config/name="Nightmare Toolkit Demo"
+run/main_scene="res://demo/demo_level.tscn"
+config/features=PackedStringArray("4.4", "Forward Plus")
+
+[autoload]
+
+NTNoise="*res://addons/nightmare_toolkit/runtime/systems/noise_system.gd"
+NTGame="*res://addons/nightmare_toolkit/runtime/systems/game_state.gd"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/nightmare_toolkit/plugin.cfg")

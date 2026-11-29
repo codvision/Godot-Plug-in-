@@ -1,0 +1,334 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://addons/nightmare_toolkit/runtime/player/nt_player.gd" id="s_player"]
+[ext_resource type="Script" path="res://addons/nightmare_toolkit/runtime/camera/nt_camera.gd" id="s_camera"]
+[ext_resource type="Script" path="res://addons/nightmare_toolkit/runtime/camera/nt_camera_zone.gd" id="s_camzone"]
+[ext_resource type="Script" path="res://addons/nightmare_toolkit/runtime/enemy/nt_enemy.gd" id="s_enemy"]
+[ext_resource type="Script" path="res://addons/nightmare_toolkit/runtime/world/nt_hiding_spot.gd" id="s_hiding"]
+[ext_resource type="Script" path="res://addons/nightmare_toolkit/runtime/world/nt_checkpoint.gd" id="s_checkpoint"]
+[ext_resource type="Script" path="res://addons/nightmare_toolkit/runtime/world/nt_kill_zone.gd" id="s_kill"]
+[ext_resource type="Script" path="res://addons/nightmare_toolkit/runtime/world/nt_grabbable.gd" id="s_grab"]
+[ext_resource type="Script" path="res://addons/nightmare_toolkit/runtime/world/nt_noise_on_impact.gd" id="s_noise"]
+[ext_resource type="Script" path="res://addons/nightmare_toolkit/runtime/world/nt_trigger.gd" id="s_trigger"]
+[ext_resource type="Script" path="res://demo/demo_hud.gd" id="s_hud"]
+
+[sub_resource type="Environment" id="env"]
+background_mode = 1
+background_color = Color(0.03, 0.035, 0.05, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.25, 0.3, 0.4, 1)
+ambient_light_energy = 0.35
+tonemap_mode = 2
+fog_enabled = true
+fog_light_color = Color(0.12, 0.14, 0.18, 1)
+fog_density = 0.04
+
+[sub_resource type="StandardMaterial3D" id="m_floor"]
+albedo_color = Color(0.22, 0.19, 0.17, 1)
+
+[sub_resource type="StandardMaterial3D" id="m_wood"]
+albedo_color = Color(0.4, 0.27, 0.16, 1)
+
+[sub_resource type="StandardMaterial3D" id="m_player"]
+albedo_color = Color(0.95, 0.72, 0.08, 1)
+
+[sub_resource type="StandardMaterial3D" id="m_dark"]
+albedo_color = Color(0.12, 0.12, 0.12, 1)
+
+[sub_resource type="StandardMaterial3D" id="m_enemy"]
+albedo_color = Color(0.45, 0.38, 0.34, 1)
+
+[sub_resource type="StandardMaterial3D" id="m_glass"]
+albedo_color = Color(0.2, 0.5, 0.3, 1)
+
+[sub_resource type="BoxShape3D" id="sh_floor"]
+size = Vector3(44, 1, 8)
+
+[sub_resource type="BoxMesh" id="me_floor"]
+material = SubResource("m_floor")
+size = Vector3(44, 1, 8)
+
+[sub_resource type="BoxShape3D" id="sh_wall"]
+size = Vector3(44, 7, 0.5)
+
+[sub_resource type="BoxMesh" id="me_wall"]
+material = SubResource("m_floor")
+size = Vector3(44, 7, 0.5)
+
+[sub_resource type="BoxShape3D" id="sh_ledge"]
+size = Vector3(2.5, 1.3, 6)
+
+[sub_resource type="BoxMesh" id="me_ledge"]
+material = SubResource("m_wood")
+size = Vector3(2.5, 1.3, 6)
+
+[sub_resource type="BoxShape3D" id="sh_tabletop"]
+size = Vector3(2.4, 0.1, 1.6)
+
+[sub_resource type="BoxMesh" id="me_tabletop"]
+material = SubResource("m_wood")
+size = Vector3(2.4, 0.1, 1.6)
+
+[sub_resource type="BoxShape3D" id="sh_hide"]
+size = Vector3(2.2, 0.85, 1.4)
+
+[sub_resource type="CapsuleShape3D" id="sh_player"]
+radius = 0.3
+height = 1.2
+
+[sub_resource type="CapsuleMesh" id="me_player"]
+material = SubResource("m_player")
+radius = 0.3
+height = 1.2
+
+[sub_resource type="BoxMesh" id="me_nose"]
+material = SubResource("m_dark")
+size = Vector3(0.15, 0.15, 0.25)
+
+[sub_resource type="CapsuleShape3D" id="sh_enemy"]
+radius = 0.45
+height = 2.2
+
+[sub_resource type="CapsuleMesh" id="me_enemy"]
+material = SubResource("m_enemy")
+radius = 0.45
+height = 2.2
+
+[sub_resource type="BoxMesh" id="me_eyes"]
+material = SubResource("m_dark")
+size = Vector3(0.6, 0.12, 0.2)
+
+[sub_resource type="Curve3D" id="patrol_curve"]
+_data = {
+"points": PackedVector3Array(0, 0, 0, 0, 0, 0, -5, 0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0),
+"tilts": PackedFloat32Array(0, 0)
+}
+point_count = 2
+
+[sub_resource type="BoxShape3D" id="sh_crate"]
+size = Vector3(0.9, 0.9, 0.9)
+
+[sub_resource type="BoxMesh" id="me_crate"]
+material = SubResource("m_wood")
+size = Vector3(0.9, 0.9, 0.9)
+
+[sub_resource type="CylinderShape3D" id="sh_bottle"]
+radius = 0.08
+height = 0.35
+
+[sub_resource type="CylinderMesh" id="me_bottle"]
+material = SubResource("m_glass")
+top_radius = 0.05
+bottom_radius = 0.08
+height = 0.35
+
+[sub_resource type="BoxShape3D" id="sh_checkpoint"]
+size = Vector3(1, 2.5, 6)
+
+[sub_resource type="BoxShape3D" id="sh_kill"]
+size = Vector3(120, 1, 60)
+
+[sub_resource type="BoxShape3D" id="sh_camzone"]
+size = Vector3(6, 4, 6)
+
+[sub_resource type="BoxShape3D" id="sh_trigger"]
+size = Vector3(1, 3, 6)
+
+[node name="DemoLevel" type="Node3D"]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("env")
+
+[node name="MoonLight" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.866, -0.354, 0.354, 0, 0.707, 0.707, -0.5, -0.612, 0.612, 0, 8, 0)
+light_color = Color(0.55, 0.65, 0.9, 1)
+light_energy = 0.35
+shadow_enabled = true
+
+[node name="LampLight" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 2.6, 0.5)
+light_color = Color(1, 0.7, 0.4, 1)
+light_energy = 1.6
+shadow_enabled = true
+omni_range = 6.0
+
+[node name="Level" type="Node3D" parent="."]
+
+[node name="Floor" type="StaticBody3D" parent="Level"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2, -0.5, 0)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Level/Floor"]
+shape = SubResource("sh_floor")
+
+[node name="Mesh" type="MeshInstance3D" parent="Level/Floor"]
+mesh = SubResource("me_floor")
+
+[node name="BackWall" type="StaticBody3D" parent="Level"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2, 3.5, -3.25)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Level/BackWall"]
+shape = SubResource("sh_wall")
+
+[node name="Mesh" type="MeshInstance3D" parent="Level/BackWall"]
+mesh = SubResource("me_wall")
+
+[node name="FrontWall" type="StaticBody3D" parent="Level"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2, 3.5, 3.25)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Level/FrontWall"]
+shape = SubResource("sh_wall")
+
+[node name="Ledge" type="StaticBody3D" parent="Level"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3, 0.65, 0)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Level/Ledge"]
+shape = SubResource("sh_ledge")
+
+[node name="Mesh" type="MeshInstance3D" parent="Level/Ledge"]
+mesh = SubResource("me_ledge")
+
+[node name="Table" type="StaticBody3D" parent="Level"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0.9, 0)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Level/Table"]
+shape = SubResource("sh_tabletop")
+
+[node name="Mesh" type="MeshInstance3D" parent="Level/Table"]
+mesh = SubResource("me_tabletop")
+
+[node name="UnderTable" type="Area3D" parent="Level"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, 0)
+script = ExtResource("s_hiding")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Level/UnderTable"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.425, 0)
+shape = SubResource("sh_hide")
+
+[node name="Player" type="CharacterBody3D" parent="." node_paths=PackedStringArray("visual_root", "collision_shape")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12, 0, 0)
+script = ExtResource("s_player")
+visual_root = NodePath("Visual")
+collision_shape = NodePath("CollisionShape3D")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Player"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.6, 0)
+shape = SubResource("sh_player")
+
+[node name="Visual" type="Node3D" parent="Player"]
+
+[node name="Body" type="MeshInstance3D" parent="Player/Visual"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.6, 0)
+mesh = SubResource("me_player")
+
+[node name="FacingMarker" type="MeshInstance3D" parent="Player/Visual"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.95, -0.3)
+mesh = SubResource("me_nose")
+
+[node name="NTCamera" type="Camera3D" parent="." node_paths=PackedStringArray("target")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12, 2.2, 7)
+script = ExtResource("s_camera")
+target = NodePath("../Player")
+
+[node name="CameraZone_Table" type="Area3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, 0)
+script = ExtResource("s_camzone")
+offset = Vector3(0, 1.4, 4.5)
+look_offset = Vector3(0, 0.4, 0)
+fov = 40.0
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="CameraZone_Table"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2, 0)
+shape = SubResource("sh_camzone")
+
+[node name="Enemy" type="CharacterBody3D" parent="." node_paths=PackedStringArray("patrol_path")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7, 0, -1.6)
+script = ExtResource("s_enemy")
+patrol_path = NodePath("../EnemyPatrol")
+use_navigation = false
+debug_label = true
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Enemy"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.1, 0)
+shape = SubResource("sh_enemy")
+
+[node name="Mesh" type="MeshInstance3D" parent="Enemy"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.1, 0)
+mesh = SubResource("me_enemy")
+
+[node name="Eyes" type="MeshInstance3D" parent="Enemy"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.75, -0.4)
+mesh = SubResource("me_eyes")
+
+[node name="EnemyPatrol" type="Path3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8, 0, -1.6)
+curve = SubResource("patrol_curve")
+
+[node name="Crate" type="RigidBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7, 0, 0)
+mass = 15.0
+script = ExtResource("s_grab")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Crate"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.45, 0)
+shape = SubResource("sh_crate")
+
+[node name="Mesh" type="MeshInstance3D" parent="Crate"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.45, 0)
+mesh = SubResource("me_crate")
+
+[node name="Bottle" type="RigidBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.2, 1.3, 0.4)
+mass = 0.5
+script = ExtResource("s_grab")
+mode = 1
+speed_scale = 0.9
+drag_noise_radius = 0.0
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Bottle"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.175, 0)
+shape = SubResource("sh_bottle")
+
+[node name="Mesh" type="MeshInstance3D" parent="Bottle"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.175, 0)
+mesh = SubResource("me_bottle")
+
+[node name="NoiseOnImpact" type="Node" parent="Bottle"]
+script = ExtResource("s_noise")
+
+[node name="Checkpoint_Start" type="Area3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12, 0, 0)
+script = ExtResource("s_checkpoint")
+checkpoint_id = &"start"
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Checkpoint_Start"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.25, 0)
+shape = SubResource("sh_checkpoint")
+
+[node name="Checkpoint_AfterTable" type="Area3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 16, 0, 0)
+script = ExtResource("s_checkpoint")
+checkpoint_id = &"after_table"
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Checkpoint_AfterTable"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.25, 0)
+shape = SubResource("sh_checkpoint")
+
+[node name="ScareTrigger" type="Area3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5, 0, 0)
+script = ExtResource("s_trigger")
+noise_radius = 9.0
+camera_shake = 0.4
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="ScareTrigger"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 0)
+shape = SubResource("sh_trigger")
+
+[node name="FallKillZone" type="Area3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -10, 0)
+script = ExtResource("s_kill")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="FallKillZone"]
+shape = SubResource("sh_kill")
+
+[node name="HUD" type="CanvasLayer" parent="."]
+script = ExtResource("s_hud")
