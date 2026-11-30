@@ -49,7 +49,9 @@ static var _settings_loaded := false
 @export var reaction_speed := 2.0
 
 @export_group("Desviar de paredes")
-@export var avoid_obstacles := true
+## Desligado por padrão: paredes invisíveis na frente da tela (comuns em jogos
+## laterais) fariam a câmera grudar nelas. Ligue em fases com câmera mais livre.
+@export var avoid_obstacles := false
 @export_flags_3d_physics var obstacle_mask := 1
 @export var obstacle_margin := 0.25
 
