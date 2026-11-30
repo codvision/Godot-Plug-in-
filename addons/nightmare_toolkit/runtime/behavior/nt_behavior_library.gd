@@ -80,8 +80,15 @@ const NODES := {
 	# --- Mundo / efeitos -----------------------------------------------------
 	"noise": {"title": "Fazer Barulho", "cat": "Efeitos", "kind": "action", "in": true, "outs": [""],
 		"params": [["raio", "Raio (m)", "float", 5.0]]},
-	"shake": {"title": "Tremer Câmera", "cat": "Efeitos", "kind": "action", "in": true, "outs": [""],
+	"shake": {"title": "Tremer Câmera", "cat": "Câmera", "kind": "action", "in": true, "outs": [""],
 		"params": [["forca", "Força (0-1)", "float", 0.4]]},
+	"camera_focus": {"title": "Focar Câmera", "cat": "Câmera", "kind": "action", "in": true, "outs": [""],
+		"params": [["alvo", "Nó (vazio = personagem)", "string", ""], ["duracao", "Duração (0 = até voltar)", "float", 2.0],
+			["forca", "Força (0-1)", "float", 1.0]]},
+	"camera_release": {"title": "Câmera Voltar ao Normal", "cat": "Câmera", "kind": "action", "in": true, "outs": [""], "params": []},
+	"camera_shake_toggle": {"title": "Ligar/Desligar Tremor", "cat": "Câmera", "kind": "action", "in": true, "outs": [""],
+		"params": [["ligado", "Tremor ligado", "bool", true], ["global", "Em todas as câmeras", "bool", true]]},
+	"stop_shake": {"title": "Parar Tremor", "cat": "Câmera", "kind": "action", "in": true, "outs": [""], "params": []},
 	"play_sound": {"title": "Tocar Som", "cat": "Efeitos", "kind": "action", "in": true, "outs": [""],
 		"params": [["som", "Som", "resource:AudioStream", null], ["volume", "Volume (dB)", "float", 0.0],
 			["variacao", "Variação de tom", "float", 0.1]]},
@@ -115,7 +122,7 @@ const NODES := {
 		"params": [["alvo", "Nó", "string", "Visual"], ["visivel", "Visível", "bool", true]]},
 }
 
-const CATEGORY_ORDER := ["Eventos", "Fluxo", "Personagem", "Efeitos", "Dados", "Avançado", "Organização"]
+const CATEGORY_ORDER := ["Eventos", "Fluxo", "Personagem", "Câmera", "Efeitos", "Dados", "Avançado", "Organização"]
 
 ## Explicação curta de cada bloco (aparece na busca e ao passar o mouse).
 const DESCRIPTIONS := {
@@ -144,7 +151,11 @@ const DESCRIPTIONS := {
 	"play_anim": "Toca uma animação do personagem.",
 	"kill": "Mata o personagem (ele renasce no checkpoint).",
 	"noise": "Faz um barulho que atrai inimigos próximos.",
-	"shake": "Treme a câmera.",
+	"shake": "Treme a câmera (não faz nada se o tremor estiver desligado).",
+	"camera_focus": "A câmera olha para um nó (ex.: revelar um inimigo) por alguns segundos.",
+	"camera_release": "A câmera para de focar e volta a seguir o personagem.",
+	"camera_shake_toggle": "Liga ou desliga o tremor de câmera (ex.: opção de acessibilidade).",
+	"stop_shake": "Para imediatamente um tremor em andamento.",
 	"play_sound": "Toca um som na posição do personagem.",
 	"spawn_scene": "Cria uma cena (partículas, objeto...) perto do personagem.",
 	"print": "Mostra um texto na tela e no Output. Use {nome} para mostrar variáveis.",

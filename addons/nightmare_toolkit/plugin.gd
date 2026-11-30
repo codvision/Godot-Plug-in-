@@ -25,6 +25,7 @@ const SETTINGS := {
 	"nightmare_toolkit/gameplay/reload_scene_on_death": [false, TYPE_BOOL, ""],
 	"nightmare_toolkit/gameplay/death_delay": [1.2, TYPE_FLOAT, "0,5,0.05"],
 	"nightmare_toolkit/gameplay/fade_time": [0.6, TYPE_FLOAT, "0,3,0.05"],
+	"nightmare_toolkit/camera/shake_enabled": [true, TYPE_BOOL, ""],
 	"nightmare_toolkit/debug/draw_noise": [false, TYPE_BOOL, ""],
 	"nightmare_toolkit/debug/show_enemy_state": [false, TYPE_BOOL, ""],
 }
@@ -103,7 +104,7 @@ func open_character_editor(ch: Object) -> void:
 	_char_window.call("open", ch)
 
 
-## Clique duplo num NTPersonagem no painel Cena abre o Configurador.
+## Clique duplo num CharacterSystem no painel Cena abre o Configurador.
 func _input(event: InputEvent) -> void:
 	var mb := event as InputEventMouseButton
 	if mb == null or not mb.double_click or not mb.pressed or mb.button_index != MOUSE_BUTTON_LEFT:
@@ -120,7 +121,7 @@ func _input(event: InputEvent) -> void:
 	if not md is NodePath:
 		return
 	var n := get_tree().root.get_node_or_null(md)
-	if n is NTPersonagem:
+	if n is CharacterSystem:
 		get_viewport().set_input_as_handled()
 		open_character_editor(n)
 
@@ -140,9 +141,9 @@ func _get_scene_tree() -> Tree:
 	return null
 
 
-## Um NTPersonagem novo (sem filhos) se monta sozinho.
+## Um CharacterSystem novo (sem filhos) se monta sozinho.
 func _on_node_added(n: Node) -> void:
-	if n is NTPersonagem and n.get_child_count() == 0 and not n.has_meta(Builder.META_BUILT):
+	if n is CharacterSystem and n.get_child_count() == 0 and not n.has_meta(Builder.META_BUILT):
 		_build_new_character.call_deferred(n)
 
 
@@ -152,7 +153,7 @@ func _build_new_character(n: Node) -> void:
 	var root := EditorInterface.get_edited_scene_root()
 	if root == null or (n != root and not root.is_ancestor_of(n)):
 		return
-	var has_camera := root is NTCamera or not root.find_children("*", "Camera3D", true, false).filter(func(c): return c is NTCamera).is_empty()
+	var has_camera := root is CSCamera or not root.find_children("*", "Camera3D", true, false).filter(func(c): return c is CSCamera).is_empty()
 	Builder.build_default(n, root, not has_camera)
 	if EditorInterface.has_method("mark_scene_as_unsaved"):
 		EditorInterface.call("mark_scene_as_unsaved")

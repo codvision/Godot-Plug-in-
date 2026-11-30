@@ -37,12 +37,12 @@ A ideia é que você monte uma fase **sem escrever código** para as mecânicas 
 ## O nó Personagem e o Configurador
 
 ### 1. Adicionar o nó
-Na cena, clique em **+** (Adicionar Nó), pesquise **`NTPersonagem`** e clique em **Criar**. Também dá para usar o botão **"Personagem (configurável)"** do dock Nightmare.
+Na cena, clique em **+** (Adicionar Nó), pesquise **`CharacterSystem`** e clique em **Criar**. Também dá para usar o botão **"Character System"** do dock Nightmare.
 
 O nó **se monta sozinho** com colisão, visual provisório, ponto de segurar, animações, câmera (só se a cena ainda não tiver uma) e Comportamento.
 
 ### 2. Abrir o Configurador
-**Clique 2 vezes no nó `NTPersonagem` no painel Cena.** Também dá para selecionar o nó e clicar em **"⚙ Abrir Configurador do Personagem"**, no topo do Inspetor.
+**Clique 2 vezes no nó `CharacterSystem` no painel Cena.** Também dá para selecionar o nó e clicar em **"⚙ Abrir Configurador do Personagem"**, no topo do Inspetor.
 
 A janela tem três áreas:
 
@@ -93,13 +93,13 @@ Heroi (NTPlayer)            ← movimento, pulo, agachar, bordas, segurar...
 │   ├── Mesh / FacingMarker
 │   └── HoldPoint           ← onde objetos carregados ficam
 ├── AnimationPlayer         ← suas animações (ligadas em "state_animations")
-├── Camera (NTCamera)       ← câmera própria que segue o personagem
+├── Camera (CSCamera)       ← câmera própria que segue o personagem
 └── Comportamento (NTBehaviorRunner) ← a lógica visual (Grafo)
 ```
 
 Para usar, **arraste o `.tscn` do Sistema de Arquivos para a sua fase**. Para mudar todos os personagens de uma vez, edite o molde e as cópias nas fases se atualizam sozinhas.
 
-> Se a fase já tiver uma câmera NTCamera, apague uma das duas. O "Validar cena" avisa quando houver duas.
+> Se a fase já tiver uma câmera CSCamera, apague uma das duas. O "Validar cena" avisa quando houver duas.
 
 ### Grafo de Comportamento
 Selecione o nó **Comportamento** e o painel **"Comportamento"** abre na parte de baixo do editor. Ali você monta a lógica com **blocos ligados por fios**:
@@ -152,9 +152,18 @@ Selecione o nó **Comportamento** e o painel **"Comportamento"** abre na parte d
 - Animações sem código: preencha `animation_player` e `state_animations`, por exemplo `{"IDLE": "idle", "WALK": "walk", "RUN": "run", "CROUCH": "crouch_walk", "AIR": "fall", "HANG": "hang", "GRAB": "push"}`.
 - Sinais: `state_changed`, `footstep`, `jumped`, `landed`, `hidden_changed`, `interaction_target_changed`, `died` e `respawned`. Use-os para áudio, partículas e interface.
 
-### `NTCamera` (Camera3D) + `NTCameraZone` (Area3D)
-- A câmera segue o jogador com atraso suave, olha um pouco **à frente** do movimento e **balança** levemente, como se estivesse na mão de alguém.
-- **Shake por trauma**: `get_tree().call_group("nt_camera", "shake", 0.5)`.
+### `CSCamera` (Camera3D) + `NTCameraZone` (Area3D)
+- A câmera segue o jogador com atraso suave (igual em qualquer FPS), olha um pouco **à frente** do movimento e **balança** levemente, como se estivesse na mão de alguém.
+- **Não pula junto:** fica firme durante os pulos e só sobe ou desce quando o chão muda de altura ou o personagem escala (`follow_jumps`).
+- **Zona morta** opcional: o personagem anda um pouco no meio da tela antes de a câmera se mover.
+- **Reage ao personagem:** chega mais perto quando ele agacha ou se esconde, e abre a visão ao correr.
+- **Desvia de paredes:** se algo ficar entre a câmera e o personagem, a câmera se aproxima.
+- **Foco:** `focus_on(no, segundos)` faz a câmera olhar para algo (ex.: um inimigo aparecendo), e `release_focus()` volta ao normal.
+- **Tremor**:
+  - Para tremer: `get_tree().call_group("nt_camera", "shake", 0.5)`.
+  - Para desligar numa câmera: `shake_enabled = false`, ou `shake_intensity` para enfraquecer.
+  - Para desligar em todas as câmeras: `CSCamera.set_shake_globally(false)` (bom para uma opção de acessibilidade no menu) ou a configuração do projeto `nightmare_toolkit/camera/shake_enabled`.
+- **Blocos no grafo:** Focar Câmera, Câmera Voltar ao Normal, Ligar/Desligar Tremor e Parar Tremor.
 - Zonas de câmera mudam `offset`, `fov` e `look_offset` enquanto o jogador está dentro, com transição suave. Também oferecem **plano fixo** (`fixed_position`), alvo alternativo (`look_at_node`) e **limites**. Quando zonas se sobrepõem, vale a de maior `zone_priority`.
 
 ### `NTEnemy` (CharacterBody3D)

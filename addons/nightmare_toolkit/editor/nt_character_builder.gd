@@ -1,6 +1,6 @@
 @tool
 extends RefCounted
-## Monta as peças (componentes) de um NTPersonagem no editor.
+## Monta as peças (componentes) de um CharacterSystem no editor.
 
 const RT := "res://addons/nightmare_toolkit/runtime/"
 const SCRIPT_PERSONAGEM := RT + "player/nt_personagem.gd"

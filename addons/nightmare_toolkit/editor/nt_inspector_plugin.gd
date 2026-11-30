@@ -1,12 +1,12 @@
 @tool
 extends EditorInspectorPlugin
-## Mostra o botão "Abrir Configurador" no topo do Inspetor de um NTPersonagem.
+## Mostra o botão "Abrir Configurador" no topo do Inspetor de um CharacterSystem.
 
 var open_callback: Callable
 
 
 func _can_handle(object: Object) -> bool:
-	return object is NTPersonagem
+	return object is CharacterSystem
 
 
 func _parse_begin(object: Object) -> void:

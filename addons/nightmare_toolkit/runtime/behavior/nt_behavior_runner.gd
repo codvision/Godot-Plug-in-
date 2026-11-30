@@ -286,6 +286,22 @@ func _do_action(type: String, p: Dictionary) -> void:
 				NTUtil.emit_noise(c, (c as Node3D).global_position, float(p.get("raio", 5.0)))
 		"shake":
 			get_tree().call_group(NTUtil.GROUP_CAMERA, "shake", float(p.get("forca", 0.4)))
+		"camera_focus":
+			var t := _target(str(p.get("alvo", "")))
+			if t is Node3D:
+				get_tree().call_group(NTUtil.GROUP_CAMERA, "focus_on", t, float(p.get("duracao", 2.0)), float(p.get("forca", 1.0)))
+		"camera_release":
+			get_tree().call_group(NTUtil.GROUP_CAMERA, "release_focus")
+		"camera_shake_toggle":
+			var on := bool(p.get("ligado", true))
+			if bool(p.get("global", true)):
+				CSCamera.set_shake_globally(on)
+			else:
+				get_tree().set_group(NTUtil.GROUP_CAMERA, "shake_enabled", on)
+			if not on:
+				get_tree().call_group(NTUtil.GROUP_CAMERA, "stop_shake")
+		"stop_shake":
+			get_tree().call_group(NTUtil.GROUP_CAMERA, "stop_shake")
 		"play_sound":
 			_play_sound(p)
 		"spawn_scene":

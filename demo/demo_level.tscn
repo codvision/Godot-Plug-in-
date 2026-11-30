@@ -224,7 +224,7 @@ mesh = SubResource("me_player")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.95, -0.3)
 mesh = SubResource("me_nose")
 
-[node name="NTCamera" type="Camera3D" parent="." node_paths=PackedStringArray("target")]
+[node name="CSCamera" type="Camera3D" parent="." node_paths=PackedStringArray("target")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12, 2.2, 7)
 script = ExtResource("s_camera")
 target = NodePath("../Player")

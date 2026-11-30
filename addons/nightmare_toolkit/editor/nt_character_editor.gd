@@ -1,6 +1,6 @@
 @tool
 extends Window
-## Janela "Configurador de Personagem": abre com 2 cliques num NTPersonagem.
+## Janela "Configurador de Personagem": abre com 2 cliques num CharacterSystem.
 ## Esquerda: componentes. Centro: visualização 3D e Comportamento (blocos).
 ## Direita: detalhes. Toda alteração vai direto para o nó (com desfazer).
 
@@ -76,14 +76,6 @@ const SOUND_FIELDS := [
 	["death_sound", "Morte"],
 ]
 
-const CAMERA_FIELDS := [
-	["default_fov", "Campo de visão", 10.0, 120.0, 0.5],
-	["follow_smoothing", "Suavidade ao seguir", 0.1, 20.0, 0.1],
-	["look_ahead", "Olhar à frente", 0.0, 5.0, 0.1],
-	["sway_amount", "Balanço (câmera na mão)", 0.0, 2.0, 0.05],
-	["shake_max_offset", "Força do tremor", 0.0, 2.0, 0.05],
-]
-
 const TIPS := {
 	"can_run": "Desligado: o botão de correr não faz nada.",
 	"ledge_grab_enabled": "Ao pular contra uma parede baixa, o personagem se pendura na borda.",
@@ -103,6 +95,16 @@ const TIPS := {
 	"hang_offset": "Distância entre os pés e a borda quando pendurado.",
 	"interact_radius": "Distância para detectar objetos e alavancas.",
 	"camera_relative": "Ligado: 'direita' é a direita da câmera. Desligado: eixo X do mundo (melhor para câmera lateral).",
+	"shake_enabled": "Desligado: esta câmera nunca treme (sustos, inimigos, gatilhos).",
+	"shake_intensity": "Multiplica a força de todos os tremores (0.5 = metade).",
+	"follow_jumps": "Desligado: a câmera fica firme durante pulos e só muda quando o chão muda de altura.",
+	"jump_follow_threshold": "Se o personagem subir mais que isso (escalando), a câmera acompanha.",
+	"dead_zone_enabled": "O personagem anda um pouco no meio da tela antes da câmera se mover.",
+	"crouch_distance": "Menor que 1 = câmera chega mais perto quando agachado.",
+	"hidden_distance": "Menor que 1 = câmera chega mais perto quando escondido (tensão).",
+	"run_fov_boost": "Abre um pouco a visão ao correr, dando sensação de velocidade.",
+	"avoid_obstacles": "Se uma parede ficar entre a câmera e o personagem, a câmera se aproxima.",
+	"update_in_physics": "Recomendado ligado. Desligue se notar tremidas em monitores de alta taxa.",
 	"force_loop_animations": "Repete em loop as animações de parado/andando/correndo mesmo se o modelo não estiver com loop.",
 }
 
@@ -392,7 +394,7 @@ func _describe(n: Node) -> String:
 		return "animações"
 	if n == _ch.get("hold_point"):
 		return "onde segura objetos"
-	if n is NTCamera:
+	if n is CSCamera:
 		return "câmera"
 	if n is NTBehaviorRunner:
 		return "lógica em blocos"
@@ -444,7 +446,7 @@ func _has_component(key: String) -> bool:
 		"segurar":
 			return _ch.get("hold_point") != null
 		"camera":
-			return _ch.get_children().any(func(c): return c is NTCamera)
+			return _ch.get_children().any(func(c): return c is CSCamera)
 		"comportamento":
 			return _find_runner() != null
 	return false
@@ -659,7 +661,7 @@ func _component_kind(n: Node) -> String:
 		return "anim"
 	if n == _ch.get("hold_point"):
 		return "hold"
-	if n is NTCamera:
+	if n is CSCamera:
 		return "camera"
 	if n is NTBehaviorRunner:
 		return "behavior"
@@ -734,7 +736,7 @@ func _quick_components() -> Array:
 	if ap is Node:
 		out.append(["Animações", ap])
 	for c in _ch.get_children():
-		if c is NTCamera:
+		if c is CSCamera:
 			out.append(["Câmera", c])
 		elif c is NTBehaviorRunner:
 			out.append(["Comportamento", c])
@@ -814,18 +816,70 @@ func _add_model_fields(model: Node3D) -> void:
 
 
 func _details_camera(cam: Node) -> void:
+	_section(_details, "Tremor")
+	_add_bool(cam, "shake_enabled", "Tremor ligado")
+	_add_number(cam, "shake_intensity", "Força do tremor (x)", 0.0, 3.0, 0.05)
+	_add_number(cam, "shake_max_offset", "Deslocamento máximo", 0.0, 2.0, 0.05)
+	_add_number(cam, "shake_max_roll", "Inclinação máxima (graus)", 0.0, 20.0, 0.5)
+	_add_number(cam, "shake_decay", "Rapidez que o tremor passa", 0.1, 10.0, 0.1)
+
 	_section(_details, "Enquadramento")
 	_add_vector3(cam, "offset", "Distância (x, y, z)")
 	_add_vector3(cam, "look_offset", "Para onde olha (x, y, z)")
-	for f in CAMERA_FIELDS:
-		_add_number(cam, f[0], f[1], f[2], f[3], f[4])
-	_section(_details, "Mais")
+	_add_number(cam, "default_fov", "Campo de visão", 10.0, 120.0, 0.5)
+
+	_section(_details, "Seguir o personagem")
+	_add_number(cam, "follow_smoothing", "Suavidade (lados)", 0.1, 20.0, 0.1)
+	_add_number(cam, "vertical_smoothing", "Suavidade (altura)", 0.1, 20.0, 0.1)
 	_add_number(cam, "rotation_smoothing", "Suavidade ao girar", 0.1, 20.0, 0.1)
-	_add_number(cam, "sway_speed", "Velocidade do balanço", 0.0, 5.0, 0.05)
-	_add_number(cam, "shake_decay", "Rapidez que o tremor passa", 0.1, 10.0, 0.1)
+	_add_number(cam, "look_ahead", "Olhar à frente", 0.0, 5.0, 0.1)
+	_add_bool(cam, "follow_jumps", "Subir/descer junto com os pulos")
+	_add_number(cam, "jump_follow_threshold", "Altura para seguir escaladas", 0.2, 10.0, 0.1)
+	_add_bool(cam, "dead_zone_enabled", "Zona morta (câmera parada no meio)")
+	_add_vector2(cam, "dead_zone_size", "Tamanho da zona morta")
+
+	_section(_details, "Reagir ao personagem")
+	_add_bool(cam, "react_to_character", "Ligado")
+	_add_number(cam, "crouch_distance", "Distância agachado (x)", 0.3, 2.0, 0.05)
+	_add_number(cam, "hidden_distance", "Distância escondido (x)", 0.3, 2.0, 0.05)
+	_add_number(cam, "run_fov_boost", "Abrir visão correndo (graus)", 0.0, 30.0, 0.5)
+	_add_number(cam, "reaction_speed", "Rapidez da reação", 0.1, 10.0, 0.1)
+
+	_section(_details, "Paredes e limites")
+	_add_bool(cam, "avoid_obstacles", "Aproximar quando há parede na frente")
+	_add_number(cam, "obstacle_margin", "Distância da parede", 0.0, 2.0, 0.05)
 	_add_bool(cam, "use_bounds", "Limitar área da câmera")
 	_add_vector3(cam, "bounds_min", "Limite mínimo")
 	_add_vector3(cam, "bounds_max", "Limite máximo")
+
+	_section(_details, "Balanço (câmera na mão)")
+	_add_number(cam, "sway_amount", "Quantidade", 0.0, 2.0, 0.05)
+	_add_number(cam, "sway_speed", "Velocidade", 0.0, 5.0, 0.05)
+	_add_bool(cam, "update_in_physics", "Atualizar junto com a física")
+
+
+func _add_vector2(obj: Object, prop: String, label: String) -> void:
+	if not (prop in obj):
+		return
+	var row := _row(label, TIPS.get(prop, ""))
+	var v: Vector2 = obj.get(prop)
+	for axis in 2:
+		var s := EditorSpinSlider.new()
+		s.label = ["largura", "altura"][axis]
+		s.min_value = 0
+		s.max_value = 20
+		s.step = 0.05
+		s.allow_greater = true
+		s.value = v[axis]
+		s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		s.value_changed.connect(_on_vec2_axis_changed.bind(obj, prop, axis))
+		row.add_child(s)
+
+
+func _on_vec2_axis_changed(value: float, obj: Object, prop: String, axis: int) -> void:
+	var v: Vector2 = obj.get(prop)
+	v[axis] = value
+	_set_prop(obj, prop, v)
 
 
 func _details_behavior(r: Node) -> void:

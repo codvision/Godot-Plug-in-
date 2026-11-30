@@ -40,7 +40,7 @@ func _init() -> void:
 	var grid := GridContainer.new()
 	grid.columns = 2
 	box.add_child(grid)
-	_btn(grid, "Personagem (configurável)", _create_personagem)
+	_btn(grid, "Character System", _create_personagem)
 	_btn(grid, "Jogador + Câmera", _create_player)
 	_btn(grid, "Inimigo + Patrulha", _create_enemy)
 	_btn(grid, "Zona de Câmera", _create_area.bind("camera_zone", "CameraZone", Vector3(6, 4, 4), Color(0.3, 0.7, 1, 0.15)))
@@ -178,14 +178,14 @@ func _create_player() -> void:
 	var p := _scripted(CharacterBody3D.new(), "player", "Player") as CharacterBody3D
 	_build_player_body(p)
 
-	var cam := _scripted(Camera3D.new(), "camera", "NTCamera") as Camera3D
+	var cam := _scripted(Camera3D.new(), "camera", "CSCamera") as Camera3D
 	cam.position = Vector3(0, 2.2, 7)
 	_commit([p, cam], "Criar jogador + câmera", func(): cam.set("target", p))
 
 
-## Cria um NTPersonagem: ele se monta sozinho (via plugin) ao entrar na cena.
+## Cria um CharacterSystem: ele se monta sozinho (via plugin) ao entrar na cena.
 func _create_personagem() -> void:
-	var p := _scripted(CharacterBody3D.new(), "personagem", "Personagem")
+	var p := _scripted(CharacterBody3D.new(), "personagem", "CharacterSystem")
 	_commit([p], "Criar personagem configurável")
 	_set_status("Personagem criado! Clique 2 vezes nele no painel Cena para abrir o Configurador.")
 
@@ -356,7 +356,7 @@ func _ask_mold_path() -> void:
 	_mold_dialog.popup_centered_ratio(0.6)
 
 
-## Cria uma cena .tscn reutilizável com um NTPersonagem completo
+## Cria uma cena .tscn reutilizável com um CharacterSystem completo
 ## (corpo, visual, animações, ponto de segurar, câmera e Comportamento).
 func _create_mold(path: String) -> void:
 	var root := _scripted(CharacterBody3D.new(), "personagem", path.get_file().get_basename().to_pascal_case()) as CharacterBody3D
@@ -474,7 +474,7 @@ func validate_scene() -> void:
 		_add(Level.ERROR, "Ações de input nt_* ausentes. Use 'Reinstalar ações de input'.", null)
 
 	var players := all.filter(func(n): return n is NTPlayer)
-	var cams := all.filter(func(n): return n is NTCamera)
+	var cams := all.filter(func(n): return n is CSCamera)
 	var enemies := all.filter(func(n): return n is NTEnemy)
 	var has_nav := all.any(func(n): return n is NavigationRegion3D)
 
@@ -485,12 +485,12 @@ func validate_scene() -> void:
 			_add(Level.ERROR, "Mais de um NTPlayer na cena.", p)
 	if cams.size() > 1:
 		for c in cams:
-			_add(Level.WARN, "Mais de uma NTCamera na cena (o molde já traz câmera própria?).", c)
+			_add(Level.WARN, "Mais de uma CSCamera na cena (o molde já traz câmera própria?).", c)
 	for n in all:
 		if n is NTBehaviorRunner and n.get("graph") == null:
 			_add(Level.WARN, "Comportamento sem grafo: selecione-o e crie um no painel inferior.", n)
 	if not players.is_empty() and cams.is_empty():
-		_add(Level.WARN, "Sem NTCamera: o jogador não terá câmera de acompanhamento.", null)
+		_add(Level.WARN, "Sem CSCamera: o jogador não terá câmera de acompanhamento.", null)
 	if not players.is_empty() and not all.any(func(n): return n is NTCheckpoint):
 		_add(Level.INFO, "Nenhum checkpoint: o respawn será no ponto inicial.", null)
 	if not all.any(func(n): return n is WorldEnvironment):

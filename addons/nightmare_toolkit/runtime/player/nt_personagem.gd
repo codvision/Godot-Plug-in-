@@ -1,7 +1,7 @@
 @icon("res://addons/nightmare_toolkit/icons/personagem.svg")
-class_name NTPersonagem
+class_name CharacterSystem
 extends NTPlayer
-## Personagem jogável completo e configurável.
+## Character System: personagem jogável completo e configurável.
 ## Ao ser adicionado na cena, monta sozinho colisão, visual, animações,
 ## câmera e Comportamento. Clique 2 vezes no nó (painel Cena) para abrir o
 ## Configurador de Personagem.

@@ -80,7 +80,7 @@ func _init() -> void:
 	_empty.add_child(ebox)
 	_empty_label = Label.new()
 	_empty_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_empty_label.text = "Selecione um nó \"Comportamento\" (NTBehaviorRunner) na cena\nou abra o Configurador de um NTPersonagem."
+	_empty_label.text = "Selecione um nó \"Comportamento\" (NTBehaviorRunner) na cena\nou abra o Configurador de um CharacterSystem."
 	ebox.add_child(_empty_label)
 	_create_btn = Button.new()
 	_create_btn.text = "Criar grafo novo (com exemplos)"

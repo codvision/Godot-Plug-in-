@@ -1,7 +1,7 @@
 @tool
 class_name NTCameraZone
 extends Area3D
-## Volume que muda o enquadramento da NTCamera enquanto o jogador está dentro.
+## Volume que muda o enquadramento da CSCamera enquanto o jogador está dentro.
 ## Use para corredores (câmera mais perto), salões (mais longe/alta),
 ## planos fixos dramáticos (fixed_position) ou para travar a câmera (limites).
 
