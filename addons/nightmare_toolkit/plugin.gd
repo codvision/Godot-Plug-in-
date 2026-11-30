@@ -67,7 +67,7 @@ func _disable_plugin() -> void:
 func install_input_actions(overwrite: bool) -> void:
 	var changed := false
 	for action in INPUT_ACTIONS:
-		var key := "input/" + action
+		var key: String = "input/" + str(action)
 		if ProjectSettings.has_setting(key) and not overwrite:
 			continue
 		var events: Array = []

@@ -5,7 +5,7 @@ extends Area3D
 ## Use para corredores (câmera mais perto), salões (mais longe/alta),
 ## planos fixos dramáticos (fixed_position) ou para travar a câmera (limites).
 
-@export var priority := 0
+@export var zone_priority := 0
 @export var offset := Vector3(0.0, 2.2, 7.0):
 	set(v):
 		offset = v

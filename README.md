@@ -49,7 +49,7 @@ A ideia é que você monte uma fase **sem escrever código** para as mecânicas 
 ### `NTCamera` (Camera3D) + `NTCameraZone` (Area3D)
 - A câmera segue o jogador com atraso suave, olha um pouco **à frente** do movimento e **balança** levemente, como se estivesse na mão de alguém.
 - **Shake por trauma**: `get_tree().call_group("nt_camera", "shake", 0.5)`.
-- Zonas de câmera mudam `offset`, `fov` e `look_offset` enquanto o jogador está dentro, com transição suave. Também oferecem **plano fixo** (`fixed_position`), alvo alternativo (`look_at_node`) e **limites**. Quando zonas se sobrepõem, vale a de maior `priority`.
+- Zonas de câmera mudam `offset`, `fov` e `look_offset` enquanto o jogador está dentro, com transição suave. Também oferecem **plano fixo** (`fixed_position`), alvo alternativo (`look_at_node`) e **limites**. Quando zonas se sobrepõem, vale a de maior `zone_priority`.
 
 ### `NTEnemy` (CharacterBody3D)
 Estados: `IDLE → PATROL → INVESTIGATE → CHASE → SEARCH → RETURN` e `CATCH`.

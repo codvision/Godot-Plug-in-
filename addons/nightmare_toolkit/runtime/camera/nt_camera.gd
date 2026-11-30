@@ -143,7 +143,7 @@ func _blend_settings(delta: float) -> void:
 func _active_zone() -> NTCameraZone:
 	var best: NTCameraZone = null
 	for z in _zones:
-		if is_instance_valid(z) and (best == null or z.priority >= best.priority):
+		if is_instance_valid(z) and (best == null or z.zone_priority >= best.zone_priority):
 			best = z
 	return best
 
