@@ -35,6 +35,7 @@ var _graph_panel: Control
 var _inspector_plugin: EditorInspectorPlugin
 var _char_window: Window
 var _scene_tree: Tree
+var _debugger_plugin: EditorDebuggerPlugin
 
 const Builder := preload("res://addons/nightmare_toolkit/editor/nt_character_builder.gd")
 
@@ -51,6 +52,9 @@ func _enter_tree() -> void:
 	_inspector_plugin = preload("res://addons/nightmare_toolkit/editor/nt_inspector_plugin.gd").new()
 	_inspector_plugin.set("open_callback", open_character_editor)
 	add_inspector_plugin(_inspector_plugin)
+	_debugger_plugin = preload("res://addons/nightmare_toolkit/editor/nt_debugger_plugin.gd").new()
+	_debugger_plugin.set("on_exec", _on_behavior_exec)
+	add_debugger_plugin(_debugger_plugin)
 	get_tree().node_added.connect(_on_node_added)
 	set_process_input(true)
 	_register_settings()
@@ -73,11 +77,18 @@ func _exit_tree() -> void:
 	if _inspector_plugin:
 		remove_inspector_plugin(_inspector_plugin)
 		_inspector_plugin = null
+	if _debugger_plugin:
+		remove_debugger_plugin(_debugger_plugin)
+		_debugger_plugin = null
 	if _char_window:
 		_char_window.queue_free()
 		_char_window = null
 	if get_tree().node_added.is_connected(_on_node_added):
 		get_tree().node_added.disconnect(_on_node_added)
+
+
+func _on_behavior_exec(runner_path: String, id: String) -> void:
+	preload("res://addons/nightmare_toolkit/editor/nt_graph_editor.gd").broadcast_flash(runner_path, id)
 
 
 # --- Configurador de Personagem ----------------------------------------------

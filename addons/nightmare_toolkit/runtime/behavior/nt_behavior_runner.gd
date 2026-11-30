@@ -174,6 +174,7 @@ func _exec(id: String) -> void:
 	if debug_log:
 		print("[Comportamento] ", NTBehaviorLibrary.get_def(type).get("title", type), " (", id, ")")
 	node_executed.emit(id, type)
+	_debug_notify(id)
 
 	match type:
 		"branch":
@@ -199,6 +200,16 @@ func _exec(id: String) -> void:
 	_run_outputs(id, 0)
 
 
+## Avisa o editor (quando o jogo roda pelo Godot) qual bloco executou,
+## para ele acender no painel Comportamento.
+func _debug_notify(id: String) -> void:
+	if not EngineDebugger.is_active():
+		return
+	var scene := get_tree().current_scene
+	var rel := str(scene.get_path_to(self)) if scene and (scene == self or scene.is_ancestor_of(self)) else str(get_path())
+	EngineDebugger.send_message("nt_behavior:exec", [rel, id])
+
+
 func _check_condition(p: Dictionary) -> bool:
 	var c := character
 	match str(p.get("condicao", "")):
@@ -212,6 +223,9 @@ func _check_condition(p: Dictionary) -> bool:
 			return _state_name(int(c.get("state") if c.get("state") != null else -1)) == "RUN"
 		"está segurando objeto":
 			return c.get("held_object") != null
+		"estado é":
+			var st = c.get("state")
+			return st != null and _state_name(int(st)) == str(p.get("valor", "")).strip_edges().to_upper()
 		"flag ligada":
 			var g = NTUtil.game(self)
 			return g != null and bool(g.get_flag(StringName(str(p.get("nome", "")))))

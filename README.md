@@ -53,6 +53,21 @@ A janela tem três áreas:
 | **Trocar Modelo 3D**: escolha seu .glb/.fbx/.blend e ele entra no lugar da cápsula. Se o modelo tiver animações, elas são conectadas sozinhas | | **Animações por estado**: escolha qual animação toca parado, andando, correndo, agachado... |
 | | | **Câmera**: distância, campo de visão, suavidade |
 
+**Detalhes por componente:** clique num item da lista **Componentes** e o painel **Detalhes** mostra só as opções daquele item:
+
+| Componente | O que aparece em Detalhes |
+|---|---|
+| **Personagem** (raiz) | Habilidades, movimento, pulo, agachar, bordas, interação, barulho, controles, sons e atalhos para os outros componentes |
+| **Colisão** | Altura e largura do corpo, posição, desativar |
+| **Visual / Modelo** | Tamanho, rotação e altura do modelo, botão para trocar o modelo |
+| **Animações** | Qual animação toca em cada situação, loop e velocidade |
+| **Ponto de Segurar** | Posição |
+| **Câmera** | Distância, alvo, campo de visão, suavidade, balanço, tremor e limites |
+| **Comportamento** | Ligar/desligar, log de depuração, abrir o grafo e editar variáveis |
+| Outros nós | Posição, rotação, escala e as propriedades do script |
+
+Em todos eles dá para **renomear** (pelo campo do nome), **Selecionar no editor** e **Remover**.
+
 **O que dá para editar na janela** (tudo vale de verdade no jogo e pode ser desfeito):
 - **Habilidades** liga/desliga: correr, pular, agachar, agarrar bordas, pegar objetos, usar alavancas, andar em profundidade e fazer barulho.
 - **Tamanho e colisão**: altura e largura do corpo. A cápsula verde na Visualização mostra o tamanho.
@@ -100,6 +115,19 @@ Selecione o nó **Comportamento** e o painel **"Comportamento"** abre na parte d
 - **Delete** apaga o bloco e **Ctrl+D** duplica.
 - Os campos dentro dos blocos são editados ali mesmo. Tudo é salvo automaticamente: salve a cena com Ctrl+S.
 - **Salvar como arquivo...** grava o grafo num `.tres` para reutilizar em outros personagens.
+
+**Recursos do editor de blocos:**
+- **Busca de blocos:** clique direito ou **+ Adicionar Bloco** e digite (ex.: "som", "pular"). Use ↑/↓ e Enter para escolher.
+- **Arraste um fio até o vazio** e escolha o bloco: ele já aparece ligado.
+- **Ctrl+C / Ctrl+V** copiam e colam (inclusive entre personagens), e **Ctrl+D** duplica.
+- **Ctrl+Z** desfaz qualquer mudança no grafo.
+- **⚠ Avisos:** blocos soltos, que nunca vão rodar, ganham ⚠ no título. Passe o mouse para ver o motivo.
+- **Descrição** de cada bloco ao passar o mouse.
+- **Variáveis:** o botão no topo abre uma lista para criar e editar.
+- **Nota:** bloco amarelo para escrever anotações e organizar o grafo.
+- **Ver tudo:** enquadra o grafo na tela, e o minimapa fica no canto.
+- **● AO VIVO:** rode o jogo pelo Godot (F5) com o grafo aberto. Cada bloco **acende** quando executa, e os fios brilham.
+- **Tocar Animação:** escolha a animação numa lista com as animações do personagem.
 
 **Exemplo:** `Ao Apertar Botão [nt_run]` → `Se [está agachado]` → *Verdadeiro* → `Mostrar Mensagem "Não dá pra correr agachado!"`
 

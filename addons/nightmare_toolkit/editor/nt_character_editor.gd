@@ -139,6 +139,9 @@ var _refresh_timer: Timer
 var _self_change := false
 var _last_self_change := 0
 var _history_connected := false
+var _selected: Node
+var _sel_item: TreeItem
+var _building_tree := false
 
 
 func _init() -> void:
@@ -194,8 +197,9 @@ func _init() -> void:
 	_section(left, "Componentes")
 	_comp_tree = Tree.new()
 	_comp_tree.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_comp_tree.item_selected.connect(_on_comp_selected)
 	_comp_tree.item_activated.connect(_on_comp_activated)
-	_comp_tree.tooltip_text = "Clique 2 vezes para selecionar o nó no editor"
+	_comp_tree.tooltip_text = "Clique: ver detalhes  ·  Clique 2 vezes: selecionar no editor"
 	left.add_child(_comp_tree)
 	_section(left, "Adicionar componente")
 	_add_box = HFlowContainer.new()
@@ -254,6 +258,8 @@ func _bar_btn(bar: Control, text: String, cb: Callable, tip: String) -> void:
 # --- Abrir / atualizar -------------------------------------------------------
 
 func open(ch: Node) -> void:
+	if ch != _ch:
+		_selected = ch
 	_ch = ch
 	_graph_editor.set("plugin", plugin)
 	if not _history_connected and plugin:
@@ -330,12 +336,20 @@ func _show_in_inspector() -> void:
 # --- Componentes -------------------------------------------------------------
 
 func _refresh_components() -> void:
+	_building_tree = true
 	_comp_tree.clear()
+	_sel_item = null
 	var root_item := _comp_tree.create_item()
 	root_item.set_text(0, "%s (Personagem)" % _ch.name)
 	root_item.set_icon(0, _icon_for(_ch))
 	root_item.set_metadata(0, _ch.get_path())
+	if _selected_node() == _ch:
+		_sel_item = root_item
 	_add_tree_items(_ch, root_item)
+	if _sel_item:
+		_sel_item.select(0)
+		_comp_tree.scroll_to_item(_sel_item)
+	_building_tree = false
 
 	for c in _add_box.get_children():
 		_add_box.remove_child(c)
@@ -363,6 +377,8 @@ func _add_tree_items(n: Node, parent_item: TreeItem) -> void:
 		item.set_text(0, String(c.name) + ("  — " + desc if desc != "" else ""))
 		item.set_icon(0, _icon_for(c))
 		item.set_metadata(0, c.get_path())
+		if c == _selected:
+			_sel_item = item
 		if c.scene_file_path == "":
 			_add_tree_items(c, item)
 
@@ -394,6 +410,18 @@ func _icon_for(n: Node) -> Texture2D:
 	if editor_theme.has_icon(cls, "EditorIcons"):
 		return editor_theme.get_icon(cls, "EditorIcons")
 	return null
+
+
+func _on_comp_selected() -> void:
+	if _building_tree:
+		return
+	var item := _comp_tree.get_selected()
+	if item == null:
+		return
+	var n := get_tree().root.get_node_or_null(item.get_metadata(0))
+	if n and n != _selected:
+		_selected = n
+		_refresh_details()
 
 
 func _on_comp_activated() -> void:
@@ -571,24 +599,155 @@ func _model_node() -> Node3D:
 
 # --- Detalhes ----------------------------------------------------------------
 
+const HELP_TEXTS := {
+	"root": "O personagem em si: habilidades, movimento, pulo, barulho e sons.\nClique nos componentes à esquerda para ver os detalhes de cada um.",
+	"collision": "O tamanho físico do corpo (o que bate em paredes e no chão).",
+	"visual": "Agrupa a aparência. No jogo, ele gira sozinho para onde o personagem anda.",
+	"model": "O modelo 3D. Ajuste tamanho, direção e altura até encaixar na colisão.",
+	"anim": "Guarda as animações. Escolha qual animação toca em cada situação.",
+	"hold": "Ponto onde ficam os objetos carregados (normalmente nas mãos).",
+	"camera": "A câmera que segue o personagem.",
+	"behavior": "A lógica em blocos. Edite na aba Comportamento, no centro.",
+	"other": "Propriedades deste nó.",
+}
+
+
+func _selected_node() -> Node:
+	if _selected and is_instance_valid(_selected) and (_selected == _ch or _ch.is_ancestor_of(_selected)):
+		return _selected
+	_selected = _ch
+	return _ch
+
+
 func _refresh_details() -> void:
 	for c in _details.get_children():
 		_details.remove_child(c)
 		c.queue_free()
+	var n := _selected_node()
+	var kind := _component_kind(n)
+	_details_header(n, kind)
+	match kind:
+		"root":
+			_details_character()
+		"collision":
+			_details_collision(n as CollisionShape3D)
+		"visual":
+			_details_visual(n as Node3D)
+		"model":
+			_details_model(n as Node3D)
+		"anim":
+			_details_animation(n as AnimationPlayer)
+		"hold":
+			_section(_details, "Posição")
+			_add_vector3(n, "position", "Posição (x, y, z)")
+		"camera":
+			_details_camera(n)
+		"behavior":
+			_details_behavior(n)
+		_:
+			_details_generic(n)
 
-	_section(_details, "Tamanho e colisão")
-	_add_collision_fields()
 
+func _component_kind(n: Node) -> String:
+	if n == _ch:
+		return "root"
+	if n is CollisionShape3D:
+		return "collision"
+	if n == _ch.get("visual_root"):
+		return "visual"
+	if n is AnimationPlayer:
+		return "anim"
+	if n == _ch.get("hold_point"):
+		return "hold"
+	if n is NTCamera:
+		return "camera"
+	if n is NTBehaviorRunner:
+		return "behavior"
+	if n is Node3D and (n.scene_file_path != "" or n is MeshInstance3D):
+		return "model"
+	return "other"
+
+
+func _details_header(n: Node, kind: String) -> void:
+	var row := HBoxContainer.new()
+	_details.add_child(row)
+	var icon := TextureRect.new()
+	icon.texture = _icon_for(n)
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+	icon.custom_minimum_size = Vector2(20, 20)
+	row.add_child(icon)
+	var name_edit := LineEdit.new()
+	name_edit.text = n.name
+	name_edit.tooltip_text = "Nome do nó (Enter para renomear)"
+	name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_edit.text_submitted.connect(_rename_node.bind(n))
+	row.add_child(name_edit)
+	var type_l := Label.new()
+	type_l.text = n.get_class() if n.get_script() == null else (n.get_script() as Script).resource_path.get_file().get_basename()
+	type_l.modulate = Color(1, 1, 1, 0.5)
+	row.add_child(type_l)
+
+	var help := Label.new()
+	help.text = HELP_TEXTS.get(kind, "")
+	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	help.modulate = Color(1, 1, 1, 0.6)
+	_details.add_child(help)
+
+	var actions := HFlowContainer.new()
+	_details.add_child(actions)
+	if n == _ch:
+		for comp in _quick_components():
+			var b := Button.new()
+			b.text = "→ " + comp[0]
+			b.tooltip_text = "Ver detalhes deste componente"
+			b.pressed.connect(_select_component.bind(comp[1]))
+			actions.add_child(b)
+	else:
+		var back := Button.new()
+		back.text = "← Personagem"
+		back.pressed.connect(_select_component.bind(_ch))
+		actions.add_child(back)
+		var sel := Button.new()
+		sel.text = "Selecionar no editor"
+		sel.pressed.connect(EditorInterface.edit_node.bind(n))
+		actions.add_child(sel)
+		if n.get_parent() == _ch or n.owner == EditorInterface.get_edited_scene_root():
+			var rem := Button.new()
+			rem.text = "Remover"
+			rem.tooltip_text = "Remove este componente (Ctrl+Z ou ↶ desfaz)"
+			rem.pressed.connect(_remove_component.bind(n))
+			actions.add_child(rem)
+
+
+func _quick_components() -> Array:
+	var out: Array = []
+	var cs = _ch.get("collision_shape")
+	if cs is Node:
+		out.append(["Colisão", cs])
+	var vis = _ch.get("visual_root")
+	if vis is Node:
+		out.append(["Visual", vis])
 	var model := _model_node()
 	if model:
-		_section(_details, "Ajuste do modelo")
-		_add_slider("Tamanho (escala)", model.scale.x, 0.01, 10.0, 0.01,
-			"Aumenta ou diminui o modelo sem mudar a colisão.", _on_model_scale.bind(model))
-		_add_slider("Girar (graus)", model.rotation_degrees.y, -180.0, 180.0, 1.0,
-			"Gire até o rosto do modelo apontar para a setinha azul da Visualização.", _on_model_rotation.bind(model))
-		_add_slider("Altura", model.position.y, -5.0, 5.0, 0.01,
-			"Suba ou desça o modelo até os pés encostarem no chão.", _on_model_height.bind(model))
+		out.append(["Modelo", model])
+	var ap = _ch.get("animation_player")
+	if ap is Node:
+		out.append(["Animações", ap])
+	for c in _ch.get_children():
+		if c is NTCamera:
+			out.append(["Câmera", c])
+		elif c is NTBehaviorRunner:
+			out.append(["Comportamento", c])
+	return out
 
+
+func _select_component(n: Node) -> void:
+	_selected = n
+	_refresh_components()
+	_refresh_details()
+
+
+func _details_character() -> void:
 	for group in FIELDS:
 		_section(_details, group[0])
 		for f in group[1]:
@@ -596,26 +755,231 @@ func _refresh_details() -> void:
 				_add_bool(_ch, f[0], f[1])
 			else:
 				_add_number(_ch, f[0], f[1], f[2], f[3], f[4])
-
 	_section(_details, "Sons")
 	for f in SOUND_FIELDS:
 		_add_resource(_ch, f[0], f[1], "AudioStream")
 	_add_number(_ch, "sound_volume_db", "Volume (dB)", -40.0, 12.0, 0.5)
 	_add_number(_ch, "sound_pitch_variation", "Variação de tom", 0.0, 0.5, 0.01)
 
-	_section(_details, "Animações por estado")
-	_add_animation_fields()
 
-	var cam: Node = null
-	for c in _ch.get_children():
-		if c is NTCamera:
-			cam = c
-	if cam:
-		_section(_details, "Câmera")
-		_add_vector3(cam, "offset", "Distância (x, y, z)")
-		_add_vector3(cam, "look_offset", "Para onde olha (x, y, z)")
-		for f in CAMERA_FIELDS:
-			_add_number(cam, f[0], f[1], f[2], f[3], f[4])
+func _details_collision(cs: CollisionShape3D) -> void:
+	_section(_details, "Tamanho")
+	if cs.shape is CapsuleShape3D:
+		var shape := cs.shape as CapsuleShape3D
+		_add_slider("Altura do corpo", shape.height, 0.2, 5.0, 0.01,
+			"Altura da colisão. A cápsula verde da Visualização mostra o tamanho.", _on_capsule_changed.bind(cs, "height"))
+		_add_slider("Largura (raio)", shape.radius, 0.05, 2.0, 0.01,
+			"Grossura da colisão.", _on_capsule_changed.bind(cs, "radius"))
+		if cs == _ch.get("collision_shape"):
+			_add_number(_ch, "body_radius", "Raio usado nas bordas", 0.05, 2.0, 0.01)
+	elif cs.shape is BoxShape3D:
+		_add_vector3(cs.shape, "size", "Tamanho (x, y, z)")
+	else:
+		_hint("Formato de colisão sem ajuste rápido. Use \"Selecionar no editor\".")
+	_section(_details, "Posição")
+	_add_vector3(cs, "position", "Posição (x, y, z)")
+	_add_bool(cs, "disabled", "Desativada")
+
+
+func _details_visual(vis: Node3D) -> void:
+	var model := _model_node()
+	if model:
+		_section(_details, "Ajuste do modelo")
+		_add_model_fields(model)
+	else:
+		_hint("Nenhum modelo dentro do Visual.")
+	var b := Button.new()
+	b.text = "Trocar Modelo 3D (.glb, .fbx...)"
+	b.pressed.connect(_ask_model)
+	_details.add_child(b)
+
+
+func _details_model(model: Node3D) -> void:
+	_section(_details, "Ajuste do modelo")
+	_add_model_fields(model)
+	_add_bool(model, "visible", "Visível")
+	var b := Button.new()
+	b.text = "Trocar Modelo 3D (.glb, .fbx...)"
+	b.pressed.connect(_ask_model)
+	_details.add_child(b)
+
+
+func _add_model_fields(model: Node3D) -> void:
+	_add_slider("Tamanho (escala)", model.scale.x, 0.01, 10.0, 0.01,
+		"Aumenta ou diminui o modelo sem mudar a colisão.", _on_model_scale.bind(model))
+	_add_slider("Girar (graus)", model.rotation_degrees.y, -180.0, 180.0, 1.0,
+		"Gire até o rosto do modelo apontar para a seta azul da Visualização.", _on_model_rotation.bind(model))
+	_add_slider("Altura", model.position.y, -5.0, 5.0, 0.01,
+		"Suba ou desça o modelo até os pés encostarem no chão.", _on_model_height.bind(model))
+
+
+func _details_camera(cam: Node) -> void:
+	_section(_details, "Enquadramento")
+	_add_vector3(cam, "offset", "Distância (x, y, z)")
+	_add_vector3(cam, "look_offset", "Para onde olha (x, y, z)")
+	for f in CAMERA_FIELDS:
+		_add_number(cam, f[0], f[1], f[2], f[3], f[4])
+	_section(_details, "Mais")
+	_add_number(cam, "rotation_smoothing", "Suavidade ao girar", 0.1, 20.0, 0.1)
+	_add_number(cam, "sway_speed", "Velocidade do balanço", 0.0, 5.0, 0.05)
+	_add_number(cam, "shake_decay", "Rapidez que o tremor passa", 0.1, 10.0, 0.1)
+	_add_bool(cam, "use_bounds", "Limitar área da câmera")
+	_add_vector3(cam, "bounds_min", "Limite mínimo")
+	_add_vector3(cam, "bounds_max", "Limite máximo")
+
+
+func _details_behavior(r: Node) -> void:
+	_section(_details, "Comportamento")
+	_add_bool(r, "enabled", "Ligado")
+	_add_bool(r, "debug_log", "Mostrar cada bloco no Output")
+	var g = r.get("graph")
+	if g is NTBehaviorGraph:
+		var info := Label.new()
+		info.text = "%d blocos · %d ligações · %d variáveis" % [(g as NTBehaviorGraph).nodes.size(), (g as NTBehaviorGraph).connections.size(), (g as NTBehaviorGraph).variables.size()]
+		info.modulate = Color(1, 1, 1, 0.6)
+		_details.add_child(info)
+	var open_b := Button.new()
+	open_b.text = "Abrir o grafo (aba Comportamento)"
+	open_b.pressed.connect(_open_graph_tab)
+	_details.add_child(open_b)
+	var vars_b := Button.new()
+	vars_b.text = "Editar variáveis"
+	vars_b.pressed.connect(_open_graph_vars)
+	_details.add_child(vars_b)
+
+
+func _open_graph_tab() -> void:
+	_tabs.current_tab = _graph_editor.get_index()
+
+
+func _open_graph_vars() -> void:
+	_open_graph_tab()
+	_graph_editor.call("_open_vars")
+
+
+func _details_animation(ap: AnimationPlayer) -> void:
+	var anims: PackedStringArray = ap.get_animation_list()
+	if ap != _ch.get("animation_player"):
+		_hint("Este não é o AnimationPlayer usado pelo personagem.")
+		var use := Button.new()
+		use.text = "Usar este AnimationPlayer no personagem"
+		use.pressed.connect(_set_prop.bind(_ch, "animation_player", ap))
+		_details.add_child(use)
+	_section(_details, "Animação de cada situação")
+	if anims.is_empty():
+		_hint("Ainda não há animações. Clique em \"Selecionar no editor\" e crie no painel Animação do Godot.")
+		return
+	var mapping: Dictionary = _ch.get("state_animations")
+	for st in STATES:
+		var row := _row(STATE_LABELS[st], "")
+		var ob := OptionButton.new()
+		ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ob.add_item("(nenhuma)")
+		var selected := 0
+		for i in anims.size():
+			ob.add_item(anims[i])
+			if str(mapping.get(st, "")) == anims[i]:
+				selected = i + 1
+		ob.select(selected)
+		ob.item_selected.connect(_on_anim_selected.bind(st, ob))
+		row.add_child(ob)
+	_add_bool(_ch, "force_loop_animations", "Repetir em loop")
+	_section(_details, "Reprodução")
+	_add_number(ap, "speed_scale", "Velocidade das animações", 0.0, 5.0, 0.05)
+
+
+func _details_generic(n: Node) -> void:
+	if n is Node3D:
+		_section(_details, "Transformação")
+		_add_vector3(n, "position", "Posição")
+		_add_vector3(n, "rotation_degrees", "Rotação (graus)")
+		_add_vector3(n, "scale", "Escala")
+		_add_bool(n, "visible", "Visível")
+	var any := false
+	for p in n.get_property_list():
+		var usage: int = p.usage
+		if (usage & PROPERTY_USAGE_SCRIPT_VARIABLE) == 0 or (usage & PROPERTY_USAGE_EDITOR) == 0:
+			continue
+		if not any:
+			_section(_details, "Propriedades do script")
+			any = true
+		var prop: String = p.name
+		var label := prop.capitalize()
+		match int(p.type):
+			TYPE_BOOL:
+				_add_bool(n, prop, label)
+			TYPE_INT, TYPE_FLOAT:
+				_add_number(n, prop, label, -1000.0, 1000.0, 1.0 if int(p.type) == TYPE_INT else 0.01)
+			TYPE_VECTOR3:
+				_add_vector3(n, prop, label)
+			TYPE_STRING, TYPE_STRING_NAME:
+				_add_text(n, prop, label)
+			TYPE_OBJECT:
+				if int(p.hint) == PROPERTY_HINT_RESOURCE_TYPE:
+					_add_resource(n, prop, label, str(p.hint_string))
+	if not (n is Node3D) and not any:
+		_hint("Este nó não tem ajustes rápidos. Use \"Selecionar no editor\" para ver no Inspetor.")
+
+
+func _add_text(obj: Object, prop: String, label: String) -> void:
+	if not (prop in obj):
+		return
+	var row := _row(label, TIPS.get(prop, ""))
+	var le := LineEdit.new()
+	le.text = str(obj.get(prop))
+	le.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	le.text_submitted.connect(_on_text_submitted.bind(obj, prop))
+	le.focus_exited.connect(_on_text_focus_exited.bind(le, obj, prop))
+	row.add_child(le)
+
+
+func _on_text_submitted(text: String, obj: Object, prop: String) -> void:
+	if str(obj.get(prop)) != text:
+		_set_prop(obj, prop, text)
+
+
+func _on_text_focus_exited(le: LineEdit, obj: Object, prop: String) -> void:
+	_on_text_submitted(le.text, obj, prop)
+
+
+func _rename_node(new_name: String, n: Node) -> void:
+	new_name = new_name.strip_edges().validate_node_name()
+	if new_name == "" or new_name == String(n.name) or not is_instance_valid(n):
+		return
+	var ur: EditorUndoRedoManager = plugin.get_undo_redo()
+	_self_change = true
+	ur.create_action("Personagem: renomear")
+	ur.add_do_property(n, "name", new_name)
+	ur.add_undo_property(n, "name", n.name)
+	ur.commit_action()
+	_self_change = false
+	_last_self_change = Time.get_ticks_msec()
+	_refresh_components()
+
+
+func _remove_component(n: Node) -> void:
+	if not is_instance_valid(n) or n == _ch:
+		return
+	var parent := n.get_parent()
+	var root := EditorInterface.get_edited_scene_root()
+	var ur: EditorUndoRedoManager = plugin.get_undo_redo()
+	_self_change = true
+	ur.create_action("Personagem: remover " + String(n.name))
+	for prop in ["visual_root", "collision_shape", "animation_player", "hold_point"]:
+		var v = _ch.get(prop)
+		if v is Node and (v == n or n.is_ancestor_of(v)):
+			ur.add_do_property(_ch, prop, null)
+			ur.add_undo_property(_ch, prop, v)
+	ur.add_do_method(parent, "remove_child", n)
+	ur.add_undo_method(parent, "add_child", n)
+	ur.add_undo_method(parent, "move_child", n, n.get_index())
+	ur.add_undo_method(self, "_own", n, root)
+	ur.add_undo_reference(n)
+	ur.commit_action()
+	_self_change = false
+	_last_self_change = Time.get_ticks_msec()
+	_selected = _ch
+	refresh_all()
 
 
 func _on_model_scale(v: float, model: Node3D) -> void:
@@ -628,19 +992,6 @@ func _on_model_rotation(v: float, model: Node3D) -> void:
 
 func _on_model_height(v: float, model: Node3D) -> void:
 	_set_prop(model, "position", Vector3(model.position.x, v, model.position.z))
-
-
-func _add_collision_fields() -> void:
-	var cs = _ch.get("collision_shape")
-	if not cs is CollisionShape3D or not (cs as CollisionShape3D).shape is CapsuleShape3D:
-		_hint("Adicione o componente Colisão (cápsula) para ajustar o tamanho.")
-		return
-	var shape := (cs as CollisionShape3D).shape as CapsuleShape3D
-	_add_slider("Altura do corpo", shape.height, 0.2, 5.0, 0.01,
-		"Altura da colisão. A cápsula verde da Visualização mostra o tamanho.", _on_capsule_changed.bind(cs, "height"))
-	_add_slider("Largura (raio)", shape.radius, 0.05, 2.0, 0.01,
-		"Grossura da colisão.", _on_capsule_changed.bind(cs, "radius"))
-	_add_number(_ch, "body_radius", "Raio usado nas bordas", 0.05, 2.0, 0.01)
 
 
 func _on_capsule_changed(value: float, cs: CollisionShape3D, prop: String) -> void:
@@ -665,36 +1016,6 @@ func _set_capsule(cs: CollisionShape3D, prop: String, value: float) -> void:
 	_preview_timer.start()
 
 
-func _add_animation_fields() -> void:
-	var ap = _ch.get("animation_player")
-	if not ap is AnimationPlayer:
-		_hint("Adicione o componente Animações ou troque o modelo 3D por um com animações.")
-		return
-	var anims: PackedStringArray = (ap as AnimationPlayer).get_animation_list()
-	if anims.is_empty():
-		_hint("O AnimationPlayer ainda não tem animações. Clique abaixo para criá-las no painel Animação do Godot.")
-	else:
-		var mapping: Dictionary = _ch.get("state_animations")
-		for st in STATES:
-			var row := _row(STATE_LABELS[st], "")
-			var ob := OptionButton.new()
-			ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			ob.add_item("(nenhuma)")
-			var selected := 0
-			for i in anims.size():
-				ob.add_item(anims[i])
-				if str(mapping.get(st, "")) == anims[i]:
-					selected = i + 1
-			ob.select(selected)
-			ob.item_selected.connect(_on_anim_selected.bind(st, ob))
-			row.add_child(ob)
-		_add_bool(_ch, "force_loop_animations", "Repetir em loop")
-	var edit := Button.new()
-	edit.text = "Abrir animações no editor"
-	edit.pressed.connect(EditorInterface.edit_node.bind(ap))
-	_details.add_child(edit)
-
-
 func _on_anim_selected(idx: int, st: String, ob: OptionButton) -> void:
 	var mapping: Dictionary = (_ch.get("state_animations") as Dictionary).duplicate()
 	if idx == 0:
@@ -711,7 +1032,7 @@ func _add_number(obj: Object, prop: String, label: String, min_v: float, max_v: 
 
 
 func _on_number_changed(v: float, obj: Object, prop: String) -> void:
-	_set_prop(obj, prop, v)
+	_set_prop(obj, prop, int(v) if typeof(obj.get(prop)) == TYPE_INT else v)
 
 
 func _add_slider(label: String, value: float, min_v: float, max_v: float, step: float, tip: String, cb: Callable) -> void:

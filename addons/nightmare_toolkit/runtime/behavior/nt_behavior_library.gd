@@ -7,6 +7,7 @@ extends RefCounted
 ## Tipos de parâmetro: string, float, int, bool, enum, action, vector3,
 ## resource:<Classe>.
 
+const KIND_NOTE := "note"
 const KIND_EVENT := "event"
 const KIND_FLOW := "flow"
 const KIND_ACTION := "action"
@@ -15,11 +16,12 @@ const KIND_COLORS := {
 	"event": Color(0.62, 0.16, 0.16),
 	"flow": Color(0.35, 0.35, 0.4),
 	"action": Color(0.16, 0.36, 0.62),
+	"note": Color(0.55, 0.48, 0.15),
 }
 
 const CONDITIONS := [
 	"está no chão", "está agachado", "está escondido", "está correndo",
-	"está segurando objeto", "flag ligada", "variável", "chance %",
+	"está segurando objeto", "estado é", "flag ligada", "variável", "chance %",
 ]
 const OPERATORS := ["==", "!=", ">", "<", ">=", "<="]
 const STATES := ["qualquer", "IDLE", "WALK", "RUN", "CROUCH", "AIR", "HANG", "CLIMB", "GRAB", "DEAD"]
@@ -71,7 +73,7 @@ const NODES := {
 	"input_enable": {"title": "Ligar/Desligar Controles", "cat": "Personagem", "kind": "action", "in": true, "outs": [""],
 		"params": [["ligado", "Controles ligados", "bool", true]]},
 	"play_anim": {"title": "Tocar Animação", "cat": "Personagem", "kind": "action", "in": true, "outs": [""],
-		"params": [["animacao", "Animação", "string", ""], ["mistura", "Transição (s)", "float", 0.15]]},
+		"params": [["animacao", "Animação", "anim", ""], ["mistura", "Transição (s)", "float", 0.15]]},
 	"kill": {"title": "Matar Personagem", "cat": "Personagem", "kind": "action", "in": true, "outs": [""],
 		"params": [["motivo", "Motivo", "string", "grafo"]]},
 
@@ -107,11 +109,58 @@ const NODES := {
 	"call_method": {"title": "Chamar Função", "cat": "Avançado", "kind": "action", "in": true, "outs": [""],
 		"params": [["alvo", "Nó (vazio = personagem)", "string", ""], ["funcao", "Função", "string", ""],
 			["argumento", "Argumento (opcional)", "string", ""]]},
+	"note": {"title": "Nota", "cat": "Organização", "kind": "note", "outs": [],
+		"params": [["texto", "", "text", "Escreva uma anotação aqui..."]]},
 	"set_visible": {"title": "Mostrar/Esconder Nó", "cat": "Avançado", "kind": "action", "in": true, "outs": [""],
 		"params": [["alvo", "Nó", "string", "Visual"], ["visivel", "Visível", "bool", true]]},
 }
 
-const CATEGORY_ORDER := ["Eventos", "Fluxo", "Personagem", "Efeitos", "Dados", "Avançado"]
+const CATEGORY_ORDER := ["Eventos", "Fluxo", "Personagem", "Efeitos", "Dados", "Avançado", "Organização"]
+
+## Explicação curta de cada bloco (aparece na busca e ao passar o mouse).
+const DESCRIPTIONS := {
+	"on_start": "Roda uma vez quando o jogo/fase começa.",
+	"on_update": "Roda o tempo todo, a cada quadro. Use com cuidado.",
+	"on_timer": "Roda repetidamente a cada X segundos.",
+	"on_action_pressed": "Quando o jogador aperta um botão (ação de input).",
+	"on_action_released": "Quando o jogador solta um botão.",
+	"on_jump": "Quando o personagem pula.",
+	"on_landed": "Quando o personagem toca o chão depois de cair.",
+	"on_footstep": "A cada passo do personagem.",
+	"on_state": "Quando o personagem muda de estado (parado, correndo, no ar...).",
+	"on_hidden": "Quando o personagem entra num esconderijo.",
+	"on_unhidden": "Quando o personagem sai do esconderijo.",
+	"on_death": "Quando o personagem morre.",
+	"on_respawn": "Quando o personagem renasce no checkpoint.",
+	"on_custom": "Quando alguém envia um evento com este nome (bloco Enviar Evento, Gatilho ou Interagível).",
+	"branch": "Escolhe um caminho: Verdadeiro ou Falso, conforme a condição.",
+	"wait": "Espera alguns segundos antes de continuar.",
+	"sequence": "Executa as saídas em ordem: Primeiro, Depois, Por último.",
+	"do_once": "Deixa passar só na primeira vez.",
+	"random": "Escolhe A ou B aleatoriamente.",
+	"jump": "Faz o personagem pular agora.",
+	"set_speed": "Muda as velocidades de andar/correr/agachado.",
+	"input_enable": "Liga ou desliga os controles do jogador (útil em cenas).",
+	"play_anim": "Toca uma animação do personagem.",
+	"kill": "Mata o personagem (ele renasce no checkpoint).",
+	"noise": "Faz um barulho que atrai inimigos próximos.",
+	"shake": "Treme a câmera.",
+	"play_sound": "Toca um som na posição do personagem.",
+	"spawn_scene": "Cria uma cena (partículas, objeto...) perto do personagem.",
+	"print": "Mostra um texto na tela e no Output. Use {nome} para mostrar variáveis.",
+	"set_flag": "Liga/desliga uma flag global (salva no save do jogo).",
+	"set_var": "Define o valor de uma variável deste grafo.",
+	"add_var": "Soma (ou subtrai, com valor negativo) numa variável.",
+	"emit_event": "Envia um evento com nome para este ou para todos os grafos.",
+	"set_property": "Muda qualquer propriedade de um nó (avançado).",
+	"call_method": "Chama uma função de um nó (avançado).",
+	"set_visible": "Mostra ou esconde um nó.",
+	"note": "Anotação para organizar o grafo. Não faz nada no jogo.",
+}
+
+
+static func describe(type: String) -> String:
+	return DESCRIPTIONS.get(type, "")
 
 
 static func get_def(type: String) -> Dictionary:
