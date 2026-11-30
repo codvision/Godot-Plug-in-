@@ -32,6 +32,11 @@ const SETTINGS := {
 var _dock: Control
 var _gizmo: EditorNode3DGizmoPlugin
 var _graph_panel: Control
+var _inspector_plugin: EditorInspectorPlugin
+var _char_window: Window
+var _scene_tree: Tree
+
+const Builder := preload("res://addons/nightmare_toolkit/editor/nt_character_builder.gd")
 
 
 func _enter_tree() -> void:
@@ -43,6 +48,11 @@ func _enter_tree() -> void:
 	_graph_panel = preload("res://addons/nightmare_toolkit/editor/nt_graph_editor.gd").new()
 	_graph_panel.set("plugin", self)
 	add_control_to_bottom_panel(_graph_panel, "Comportamento")
+	_inspector_plugin = preload("res://addons/nightmare_toolkit/editor/nt_inspector_plugin.gd").new()
+	_inspector_plugin.set("open_callback", open_character_editor)
+	add_inspector_plugin(_inspector_plugin)
+	get_tree().node_added.connect(_on_node_added)
+	set_process_input(true)
 	_register_settings()
 	install_input_actions(false)
 
@@ -59,6 +69,81 @@ func _exit_tree() -> void:
 		remove_control_from_bottom_panel(_graph_panel)
 		_graph_panel.queue_free()
 		_graph_panel = null
+	if _inspector_plugin:
+		remove_inspector_plugin(_inspector_plugin)
+		_inspector_plugin = null
+	if _char_window:
+		_char_window.queue_free()
+		_char_window = null
+	if get_tree().node_added.is_connected(_on_node_added):
+		get_tree().node_added.disconnect(_on_node_added)
+
+
+# --- Configurador de Personagem ----------------------------------------------
+
+func open_character_editor(ch: Object) -> void:
+	if not ch is Node:
+		return
+	if _char_window == null:
+		_char_window = preload("res://addons/nightmare_toolkit/editor/nt_character_editor.gd").new()
+		_char_window.set("plugin", self)
+		EditorInterface.get_base_control().add_child(_char_window)
+	_char_window.call("open", ch)
+
+
+## Clique duplo num NTPersonagem no painel Cena abre o Configurador.
+func _input(event: InputEvent) -> void:
+	var mb := event as InputEventMouseButton
+	if mb == null or not mb.double_click or not mb.pressed or mb.button_index != MOUSE_BUTTON_LEFT:
+		return
+	var tree := _get_scene_tree()
+	if tree == null or not tree.is_visible_in_tree():
+		return
+	if not tree.get_global_rect().has_point(tree.get_global_mouse_position()):
+		return
+	var item := tree.get_item_at_position(tree.get_local_mouse_position())
+	if item == null:
+		return
+	var md: Variant = item.get_metadata(0)
+	if not md is NodePath:
+		return
+	var n := get_tree().root.get_node_or_null(md)
+	if n is NTPersonagem:
+		get_viewport().set_input_as_handled()
+		open_character_editor(n)
+
+
+func _get_scene_tree() -> Tree:
+	if _scene_tree and is_instance_valid(_scene_tree):
+		return _scene_tree
+	for ste in EditorInterface.get_base_control().find_children("*", "SceneTreeEditor", true, false):
+		var p := ste.get_parent()
+		while p and not p.is_class("SceneTreeDock"):
+			p = p.get_parent()
+		if p == null:
+			continue
+		for t in ste.find_children("*", "Tree", true, false):
+			_scene_tree = t as Tree
+			return _scene_tree
+	return null
+
+
+## Um NTPersonagem novo (sem filhos) se monta sozinho.
+func _on_node_added(n: Node) -> void:
+	if n is NTPersonagem and n.get_child_count() == 0 and not n.has_meta(Builder.META_BUILT):
+		_build_new_character.call_deferred(n)
+
+
+func _build_new_character(n: Node) -> void:
+	if not is_instance_valid(n) or not n.is_inside_tree() or n.get_child_count() > 0:
+		return
+	var root := EditorInterface.get_edited_scene_root()
+	if root == null or (n != root and not root.is_ancestor_of(n)):
+		return
+	var has_camera := root is NTCamera or not root.find_children("*", "Camera3D", true, false).filter(func(c): return c is NTCamera).is_empty()
+	Builder.build_default(n, root, not has_camera)
+	if EditorInterface.has_method("mark_scene_as_unsaved"):
+		EditorInterface.call("mark_scene_as_unsaved")
 
 
 # --- Abre o painel "Comportamento" ao selecionar um grafo ou executor --------

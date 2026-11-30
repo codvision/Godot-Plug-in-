@@ -17,7 +17,10 @@ const SCRIPTS := {
 	"grab": RT + "world/nt_grabbable.gd",
 	"noise": RT + "world/nt_noise_on_impact.gd",
 	"behavior": RT + "behavior/nt_behavior_runner.gd",
+	"personagem": RT + "player/nt_personagem.gd",
 }
+
+const Builder := preload("res://addons/nightmare_toolkit/editor/nt_character_builder.gd")
 
 var plugin  # EditorPlugin (plugin.gd)
 var _report: ItemList
@@ -37,6 +40,7 @@ func _init() -> void:
 	var grid := GridContainer.new()
 	grid.columns = 2
 	box.add_child(grid)
+	_btn(grid, "Personagem (configurável)", _create_personagem)
 	_btn(grid, "Jogador + Câmera", _create_player)
 	_btn(grid, "Inimigo + Patrulha", _create_enemy)
 	_btn(grid, "Zona de Câmera", _create_area.bind("camera_zone", "CameraZone", Vector3(6, 4, 4), Color(0.3, 0.7, 1, 0.15)))
@@ -177,6 +181,13 @@ func _create_player() -> void:
 	var cam := _scripted(Camera3D.new(), "camera", "NTCamera") as Camera3D
 	cam.position = Vector3(0, 2.2, 7)
 	_commit([p, cam], "Criar jogador + câmera", func(): cam.set("target", p))
+
+
+## Cria um NTPersonagem: ele se monta sozinho (via plugin) ao entrar na cena.
+func _create_personagem() -> void:
+	var p := _scripted(CharacterBody3D.new(), "personagem", "Personagem")
+	_commit([p], "Criar personagem configurável")
+	_set_status("Personagem criado! Clique 2 vezes nele no painel Cena para abrir o Configurador.")
 
 
 func _create_enemy() -> void:
@@ -345,35 +356,16 @@ func _ask_mold_path() -> void:
 	_mold_dialog.popup_centered_ratio(0.6)
 
 
-## Cria uma cena .tscn reutilizável com o personagem completo: corpo, visual,
-## animações, ponto de segurar, câmera própria e Grafo de Comportamento.
+## Cria uma cena .tscn reutilizável com um NTPersonagem completo
+## (corpo, visual, animações, ponto de segurar, câmera e Comportamento).
 func _create_mold(path: String) -> void:
-	var root := _scripted(CharacterBody3D.new(), "player", path.get_file().get_basename().to_pascal_case()) as CharacterBody3D
-	var visual := _build_player_body(root)
-	var hold := Marker3D.new()
-	hold.name = "HoldPoint"
-	hold.position = Vector3(0, 0.9, -0.45)
-	visual.add_child(hold)
-	var anim := AnimationPlayer.new()
-	anim.name = "AnimationPlayer"
-	root.add_child(anim)
-	var cam := _scripted(Camera3D.new(), "camera", "Camera") as Camera3D
-	cam.top_level = true
-	cam.position = Vector3(0, 2.2, 7)
-	root.add_child(cam)
-	var runner := _scripted(Node.new(), "behavior", "Comportamento")
-	root.add_child(runner)
-
+	var root := _scripted(CharacterBody3D.new(), "personagem", path.get_file().get_basename().to_pascal_case()) as CharacterBody3D
 	# Entra na árvore temporariamente para as referências entre nós serem salvas certinho.
 	var holder := Node.new()
 	EditorInterface.get_base_control().add_child(holder)
 	holder.add_child(root)
-	root.set("animation_player", anim)
-	root.set("hold_point", hold)
-	cam.set("target", root)
-	runner.set("graph", NTBehaviorGraph.create_starter())
-	for c in root.get_children():
-		_own(c, root)
+	if root.get_child_count() == 0:
+		Builder.build_default(root, root, true)
 	var ps := PackedScene.new()
 	var err := ps.pack(root)
 	holder.remove_child(root)
@@ -384,7 +376,7 @@ func _create_mold(path: String) -> void:
 		return
 	EditorInterface.get_resource_filesystem().update_file(path)
 	EditorInterface.open_scene_from_path(path)
-	_set_status("Molde criado: %s. Arraste-o do Sistema de Arquivos para a sua fase." % path)
+	_set_status("Molde criado: %s. Clique 2 vezes no personagem para configurar; depois arraste o arquivo para a sua fase." % path)
 
 
 func _add_behavior_to_selected() -> void:

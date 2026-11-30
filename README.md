@@ -34,6 +34,29 @@ A ideia é que você monte uma fase **sem escrever código** para as mecânicas 
 
 ---
 
+## O nó Personagem e o Configurador
+
+### 1. Adicionar o nó
+Na cena, clique em **+** (Adicionar Nó), pesquise **`NTPersonagem`** e clique em **Criar**. Também dá para usar o botão **"Personagem (configurável)"** do dock Nightmare.
+
+O nó **se monta sozinho** com colisão, visual provisório, ponto de segurar, animações, câmera (só se a cena ainda não tiver uma) e Comportamento.
+
+### 2. Abrir o Configurador
+**Clique 2 vezes no nó `NTPersonagem` no painel Cena.** Também dá para selecionar o nó e clicar em **"⚙ Abrir Configurador do Personagem"**, no topo do Inspetor.
+
+A janela tem três áreas:
+
+| Esquerda: **Componentes** | Centro: **Visualização / Comportamento** | Direita: **Detalhes** |
+|---|---|---|
+| Lista das peças do personagem (clique 2x para selecionar no editor) | **Visualização**: o personagem em 3D, que dá para girar com o mouse | Velocidades, pulo, agachar, bordas, alcance, barulho |
+| Botões **+** para repor peças que faltam | **Comportamento**: o editor de blocos (lógica sem código) | **Sons** de passo, pulo, aterrissar e morte |
+| **Trocar Modelo 3D**: escolha seu .glb/.fbx/.blend e ele entra no lugar da cápsula. Se o modelo tiver animações, elas são conectadas sozinhas | | **Animações por estado**: escolha qual animação toca parado, andando, correndo, agachado... |
+| | | **Câmera**: distância, campo de visão, suavidade |
+
+Tudo pode ser desfeito com **Ctrl+Z**. Lembre de **salvar a cena (Ctrl+S)**.
+
+---
+
 ## Molde de Personagem + Grafo de Comportamento (lógica visual sem código)
 
 ### Molde de Personagem

@@ -110,6 +110,10 @@ func edit_runner(runner: Node) -> void:
 	_open(g as NTBehaviorGraph)
 
 
+func set_empty_text(text: String) -> void:
+	_empty_label.text = text
+
+
 func edit_graph(graph: NTBehaviorGraph) -> void:
 	_flush()
 	_runner = null
