@@ -19,6 +19,8 @@ signal triggered(body: Node3D)
 @export var noise_radius := 0.0
 @export var camera_shake := 0.0
 @export var audio_player: Node
+## Envia este evento para todos os Grafos de Comportamento (bloco "Ao Receber Evento").
+@export var behavior_event: StringName = &""
 
 var _fired := false
 
@@ -55,6 +57,8 @@ func fire(body: Node3D = null) -> void:
 		get_tree().call_group(NTUtil.GROUP_CAMERA, "shake", camera_shake)
 	if audio_player and audio_player.has_method("play"):
 		audio_player.call("play")
+	if behavior_event != &"":
+		get_tree().call_group(&"nt_behavior", "send_event", behavior_event)
 	triggered.emit(body)
 
 

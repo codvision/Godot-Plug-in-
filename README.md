@@ -27,9 +27,55 @@ A ideia é que você monte uma fase **sem escrever código** para as mecânicas 
 | **Criar na cena** | Um clique cria blocos prontos, já com colisão, mesh provisório e as referências ligadas (com Ctrl+Z): Jogador + Câmera, Inimigo + Patrulha, Zona de Câmera, Esconderijo, Checkpoint, Zona Mortal, Gatilho, Interagível, Caixa (arrastar), Objeto (carregar), Objeto barulhento. Os nós aparecem onde a câmera do editor está olhando. |
 | **Level design** | *Encostar no chão*: coloca os nós selecionados em cima da superfície abaixo deles. *Alinhar profundidade*: põe os selecionados no mesmo Z do jogador (útil em fases laterais). |
 | **Validação** | Procura erros comuns: autoloads ou inputs faltando, cena sem jogador ou câmera, inimigo sem rota, inimigo usando navegação sem `NavigationRegion3D`, áreas sem `CollisionShape3D`, *collision mask* que não detecta o jogador, `checkpoint_id` duplicado e mais. Dê **clique duplo** num item para selecionar o nó. |
+| **Molde de Personagem** | Cria uma cena de personagem completa e reutilizável, ou adiciona um Comportamento (lógica visual) ao nó selecionado. |
 | **Projeto** | Reinstala as ações de input padrão. |
 
 **Gizmos no viewport:** o inimigo mostra o **cone de visão** (vermelho), o raio de **percepção próxima** e o alcance de **audição** (amarelo). A zona de câmera mostra **onde a câmera vai ficar**.
+
+---
+
+## Molde de Personagem + Grafo de Comportamento (lógica visual sem código)
+
+### Molde de Personagem
+No dock **Nightmare → "Novo Molde de Personagem..."**, escolha onde salvar (ex.: `personagens/heroi.tscn`). O plugin cria e abre uma **cena de personagem completa e reutilizável**, com esta estrutura:
+
+```
+Heroi (NTPlayer)            ← movimento, pulo, agachar, bordas, segurar...
+├── CollisionShape3D        ← cápsula de colisão
+├── Visual                  ← troque o mesh provisório pelo seu modelo 3D aqui
+│   ├── Mesh / FacingMarker
+│   └── HoldPoint           ← onde objetos carregados ficam
+├── AnimationPlayer         ← suas animações (ligadas em "state_animations")
+├── Camera (NTCamera)       ← câmera própria que segue o personagem
+└── Comportamento (NTBehaviorRunner) ← a lógica visual (Grafo)
+```
+
+Para usar, **arraste o `.tscn` do Sistema de Arquivos para a sua fase**. Para mudar todos os personagens de uma vez, edite o molde e as cópias nas fases se atualizam sozinhas.
+
+> Se a fase já tiver uma câmera NTCamera, apague uma das duas. O "Validar cena" avisa quando houver duas.
+
+### Grafo de Comportamento
+Selecione o nó **Comportamento** e o painel **"Comportamento"** abre na parte de baixo do editor. Ali você monta a lógica com **blocos ligados por fios**:
+
+- 🟥 **Eventos** (vermelho): *quando* algo acontece. Exemplos: Ao Iniciar, Ao Apertar Botão, Ao Pular, Ao Aterrissar, Ao Dar Passo, Ao Se Esconder, Ao Morrer, Ao Renascer, Ao Mudar Estado, A Cada X Segundos, A Cada Quadro, Ao Receber Evento.
+- ⬜ **Fluxo** (cinza): *decisões*. Os blocos são **Se** (no chão, agachado, escondido, correndo, segurando objeto, flag ligada, variável, chance %), **Esperar**, **Sequência**, **Só Uma Vez** e **Aleatório**.
+- 🟦 **Ações** (azul): *o que fazer*. Exemplos: Fazer Pular, Definir Velocidades, Ligar/Desligar Controles, Tocar Animação, Tocar Som, Criar Cena (partículas), Fazer Barulho, Tremer Câmera, Mostrar Mensagem, Definir Flag, Definir/Somar Variável, Enviar Evento, Definir Propriedade, Chamar Função, Mostrar/Esconder Nó, Matar Personagem.
+
+**Como usar o painel:**
+- **Clique direito** no fundo cinza para adicionar um bloco (ou use **+ Adicionar Bloco**).
+- **Arraste** da bolinha da direita de um bloco até a bolinha da esquerda de outro para ligar.
+- Clique direito na bolinha de entrada para desligar.
+- **Delete** apaga o bloco e **Ctrl+D** duplica.
+- Os campos dentro dos blocos são editados ali mesmo. Tudo é salvo automaticamente: salve a cena com Ctrl+S.
+- **Salvar como arquivo...** grava o grafo num `.tres` para reutilizar em outros personagens.
+
+**Exemplo:** `Ao Apertar Botão [nt_run]` → `Se [está agachado]` → *Verdadeiro* → `Mostrar Mensagem "Não dá pra correr agachado!"`
+
+**Variáveis:** clique no grafo no Inspetor e preencha **variables** (ex.: `vida = 3`). Em textos, use `{vida}` para mostrar o valor.
+
+**Integração com a fase:** `NTTrigger` e `NTInteractable` têm o campo **behavior_event**. Preencha com um nome (ex.: `porta_aberta`) e use o bloco **Ao Receber Evento** com o mesmo nome em qualquer grafo.
+
+**Depurar:** marque `debug_log` no nó Comportamento para ver no Output cada bloco executado.
 
 ---
 

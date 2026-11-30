@@ -16,11 +16,13 @@ const SCRIPTS := {
 	"interact": RT + "world/nt_interactable.gd",
 	"grab": RT + "world/nt_grabbable.gd",
 	"noise": RT + "world/nt_noise_on_impact.gd",
+	"behavior": RT + "behavior/nt_behavior_runner.gd",
 }
 
 var plugin  # EditorPlugin (plugin.gd)
 var _report: ItemList
 var _status: Label
+var _mold_dialog: EditorFileDialog
 
 
 func _init() -> void:
@@ -46,6 +48,10 @@ func _init() -> void:
 	_btn(grid, "Caixa (arrastar)", _create_grabbable.bind(false))
 	_btn(grid, "Objeto (carregar)", _create_grabbable.bind(true))
 	_btn(grid, "Objeto barulhento", _create_noisy)
+
+	_header(box, "Molde de Personagem")
+	_btn(box, "Novo Molde de Personagem...", _ask_mold_path)
+	_btn(box, "Adicionar Comportamento ao selecionado", _add_behavior_to_selected)
 
 	_header(box, "Level design")
 	_btn(box, "Encostar selecionados no chão", _snap_to_floor)
@@ -142,8 +148,8 @@ func _mesh(mesh: Mesh, color: Color, y := 0.0) -> MeshInstance3D:
 	return mi
 
 
-func _create_player() -> void:
-	var p := _scripted(CharacterBody3D.new(), "player", "Player") as CharacterBody3D
+## Monta o corpo padrão do jogador (colisão + visual provisório) dentro de `p`.
+func _build_player_body(p: CharacterBody3D) -> Node3D:
 	var cs := _capsule(0.3, 1.2)
 	p.add_child(cs)
 	var visual := Node3D.new()
@@ -161,6 +167,12 @@ func _create_player() -> void:
 	visual.add_child(nm)
 	p.set("visual_root", visual)
 	p.set("collision_shape", cs)
+	return visual
+
+
+func _create_player() -> void:
+	var p := _scripted(CharacterBody3D.new(), "player", "Player") as CharacterBody3D
+	_build_player_body(p)
 
 	var cam := _scripted(Camera3D.new(), "camera", "NTCamera") as Camera3D
 	cam.position = Vector3(0, 2.2, 7)
@@ -318,6 +330,84 @@ func _ray(world_node: Node3D, from: Vector3, to: Vector3, exclude: Array[RID] = 
 	return w.direct_space_state.intersect_ray(q)
 
 
+# --- Molde de Personagem -----------------------------------------------------
+
+func _ask_mold_path() -> void:
+	if _mold_dialog == null:
+		_mold_dialog = EditorFileDialog.new()
+		_mold_dialog.access = EditorFileDialog.ACCESS_RESOURCES
+		_mold_dialog.file_mode = EditorFileDialog.FILE_MODE_SAVE_FILE
+		_mold_dialog.title = "Onde salvar o novo personagem?"
+		_mold_dialog.add_filter("*.tscn", "Cena de personagem")
+		_mold_dialog.current_file = "meu_personagem.tscn"
+		_mold_dialog.file_selected.connect(_create_mold)
+		EditorInterface.get_base_control().add_child(_mold_dialog)
+	_mold_dialog.popup_centered_ratio(0.6)
+
+
+## Cria uma cena .tscn reutilizável com o personagem completo: corpo, visual,
+## animações, ponto de segurar, câmera própria e Grafo de Comportamento.
+func _create_mold(path: String) -> void:
+	var root := _scripted(CharacterBody3D.new(), "player", path.get_file().get_basename().to_pascal_case()) as CharacterBody3D
+	var visual := _build_player_body(root)
+	var hold := Marker3D.new()
+	hold.name = "HoldPoint"
+	hold.position = Vector3(0, 0.9, -0.45)
+	visual.add_child(hold)
+	var anim := AnimationPlayer.new()
+	anim.name = "AnimationPlayer"
+	root.add_child(anim)
+	var cam := _scripted(Camera3D.new(), "camera", "Camera") as Camera3D
+	cam.top_level = true
+	cam.position = Vector3(0, 2.2, 7)
+	root.add_child(cam)
+	var runner := _scripted(Node.new(), "behavior", "Comportamento")
+	root.add_child(runner)
+
+	# Entra na árvore temporariamente para as referências entre nós serem salvas certinho.
+	var holder := Node.new()
+	EditorInterface.get_base_control().add_child(holder)
+	holder.add_child(root)
+	root.set("animation_player", anim)
+	root.set("hold_point", hold)
+	cam.set("target", root)
+	runner.set("graph", NTBehaviorGraph.create_starter())
+	for c in root.get_children():
+		_own(c, root)
+	var ps := PackedScene.new()
+	var err := ps.pack(root)
+	holder.remove_child(root)
+	holder.queue_free()
+	root.free()
+	if err != OK or ResourceSaver.save(ps, path) != OK:
+		_set_status("Erro ao salvar o molde em " + path)
+		return
+	EditorInterface.get_resource_filesystem().update_file(path)
+	EditorInterface.open_scene_from_path(path)
+	_set_status("Molde criado: %s. Arraste-o do Sistema de Arquivos para a sua fase." % path)
+
+
+func _add_behavior_to_selected() -> void:
+	var root := EditorInterface.get_edited_scene_root()
+	var sel := EditorInterface.get_selection().get_selected_nodes()
+	if root == null or sel.size() != 1:
+		_set_status("Selecione um nó (ex.: o personagem).")
+		return
+	var target: Node = sel[0]
+	var runner := _scripted(Node.new(), "behavior", "Comportamento")
+	runner.set("graph", NTBehaviorGraph.create_starter())
+	var ur: EditorUndoRedoManager = plugin.get_undo_redo()
+	ur.create_action("Nightmare: adicionar Comportamento")
+	ur.add_do_method(target, "add_child", runner, true)
+	ur.add_do_method(self, "_own", runner, root)
+	ur.add_do_reference(runner)
+	ur.add_undo_method(target, "remove_child", runner)
+	ur.commit_action()
+	EditorInterface.get_selection().clear()
+	EditorInterface.get_selection().add_node(runner)
+	_set_status("Comportamento adicionado. Veja o painel \"Comportamento\" embaixo.")
+
+
 # --- Level design ------------------------------------------------------------
 
 func _snap_to_floor() -> void:
@@ -401,6 +491,12 @@ func validate_scene() -> void:
 	elif players.size() > 1:
 		for p in players:
 			_add(Level.ERROR, "Mais de um NTPlayer na cena.", p)
+	if cams.size() > 1:
+		for c in cams:
+			_add(Level.WARN, "Mais de uma NTCamera na cena (o molde já traz câmera própria?).", c)
+	for n in all:
+		if n is NTBehaviorRunner and n.get("graph") == null:
+			_add(Level.WARN, "Comportamento sem grafo: selecione-o e crie um no painel inferior.", n)
 	if not players.is_empty() and cams.is_empty():
 		_add(Level.WARN, "Sem NTCamera: o jogador não terá câmera de acompanhamento.", null)
 	if not players.is_empty() and not all.any(func(n): return n is NTCheckpoint):

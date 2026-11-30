@@ -31,6 +31,7 @@ const SETTINGS := {
 
 var _dock: Control
 var _gizmo: EditorNode3DGizmoPlugin
+var _graph_panel: Control
 
 
 func _enter_tree() -> void:
@@ -39,6 +40,9 @@ func _enter_tree() -> void:
 	_dock = preload("res://addons/nightmare_toolkit/editor/nt_dock.gd").new()
 	_dock.set("plugin", self)
 	add_control_to_dock(DOCK_SLOT_RIGHT_UL, _dock)
+	_graph_panel = preload("res://addons/nightmare_toolkit/editor/nt_graph_editor.gd").new()
+	_graph_panel.set("plugin", self)
+	add_control_to_bottom_panel(_graph_panel, "Comportamento")
 	_register_settings()
 	install_input_actions(false)
 
@@ -51,6 +55,30 @@ func _exit_tree() -> void:
 		remove_control_from_docks(_dock)
 		_dock.queue_free()
 		_dock = null
+	if _graph_panel:
+		remove_control_from_bottom_panel(_graph_panel)
+		_graph_panel.queue_free()
+		_graph_panel = null
+
+
+# --- Abre o painel "Comportamento" ao selecionar um grafo ou executor --------
+
+func _handles(object: Object) -> bool:
+	return object is NTBehaviorRunner or object is NTBehaviorGraph
+
+
+func _edit(object: Object) -> void:
+	if _graph_panel == null or object == null:
+		return
+	if object is NTBehaviorRunner:
+		_graph_panel.call("edit_runner", object)
+	elif object is NTBehaviorGraph:
+		_graph_panel.call("edit_graph", object)
+
+
+func _make_visible(visible: bool) -> void:
+	if visible and _graph_panel:
+		make_bottom_panel_item_visible(_graph_panel)
 
 
 func _enable_plugin() -> void:

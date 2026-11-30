@@ -17,6 +17,8 @@ signal interacted(by: Node3D)
 @export var animation_name: StringName = &""
 @export var target_node: Node
 @export var target_method: StringName = &""
+## Envia este evento para todos os Grafos de Comportamento (bloco "Ao Receber Evento").
+@export var behavior_event: StringName = &""
 
 var _used := false
 
@@ -46,6 +48,8 @@ func interact(by: Node3D) -> void:
 		animation_player.play(animation_name)
 	if target_node and target_method != &"" and target_node.has_method(target_method):
 		target_node.call(target_method)
+	if behavior_event != &"":
+		get_tree().call_group(&"nt_behavior", "send_event", behavior_event)
 	_on_interact(by)
 	interacted.emit(by)
 
