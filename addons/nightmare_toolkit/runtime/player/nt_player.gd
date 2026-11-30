@@ -16,6 +16,17 @@ signal respawned
 
 enum State { IDLE, WALK, RUN, CROUCH, AIR, HANG, CLIMB, GRAB, DEAD }
 
+@export_group("Habilidades")
+@export var can_run := true
+@export var can_jump := true
+@export var can_crouch := true
+## Pegar/empurrar objetos (NTGrabbable).
+@export var can_grab_objects := true
+## Usar alavancas, portas etc. (NTInteractable).
+@export var can_use_objects := true
+## Passos e quedas fazem barulho que os inimigos ouvem.
+@export var makes_noise := true
+
 @export_group("Movimento")
 @export var walk_speed := 2.2
 @export var run_speed := 4.2
@@ -80,6 +91,9 @@ enum State { IDLE, WALK, RUN, CROUCH, AIR, HANG, CLIMB, GRAB, DEAD }
 @export var animation_player: AnimationPlayer
 ## Estado -> nome da animação. Ex.: {"IDLE": "idle", "RUN": "run"}
 @export var state_animations: Dictionary = {}
+## Faz as animações de estados contínuos (parado, andando, correndo...) repetirem
+## em loop, mesmo que o modelo importado não esteja marcado com loop.
+@export var force_loop_animations := true
 @export var input_enabled := true
 
 var state: int = State.IDLE
@@ -121,6 +135,7 @@ func _ready() -> void:
 	var g = NTUtil.game(self)
 	if g:
 		g.register_player(self)
+	_play_state_animation.call_deferred()
 
 
 func _physics_process(delta: float) -> void:
@@ -146,7 +161,7 @@ func _physics_process(delta: float) -> void:
 		_last_fall_speed = max(_last_fall_speed, -velocity.y)
 
 	# Pulo
-	if _jump_buffer > 0.0 and _coyote > 0.0 and not _crouching and _can_jump():
+	if can_jump and _jump_buffer > 0.0 and _coyote > 0.0 and not _crouching and _can_jump():
 		velocity.y = jump_velocity
 		_jump_buffer = 0.0
 		_coyote = 0.0
@@ -188,7 +203,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_on_interact_pressed()
 	if event.is_action_released("nt_interact"):
 		release_object()
-	if crouch_is_toggle and event.is_action_pressed("nt_crouch"):
+	if can_crouch and crouch_is_toggle and event.is_action_pressed("nt_crouch"):
 		_crouching = not _crouching
 	if state == State.HANG and event.is_action_pressed("nt_crouch"):
 		_drop_from_ledge()
@@ -217,7 +232,7 @@ func _current_speed() -> float:
 	var s := walk_speed
 	if _crouching:
 		s = crouch_speed
-	elif Input.is_action_pressed("nt_run") and input_enabled:
+	elif can_run and Input.is_action_pressed("nt_run") and input_enabled:
 		s = run_speed
 	if held_object:
 		s *= held_object.speed_scale
@@ -251,7 +266,9 @@ func _update_facing(input_dir: Vector3, delta: float) -> void:
 	var node: Node3D = visual_root if visual_root else self
 	if facing.length() > 0.01:
 		var target_basis := Basis.looking_at(facing, Vector3.UP)
-		node.global_basis = node.global_basis.orthonormalized().slerp(target_basis, clamp(turn_speed * delta, 0.0, 1.0))
+		var keep_scale := node.global_basis.get_scale()
+		var rot := node.global_basis.orthonormalized().slerp(target_basis, clamp(turn_speed * delta, 0.0, 1.0))
+		node.global_basis = rot * Basis.from_scale(keep_scale)
 
 
 func _process_landing() -> void:
@@ -259,7 +276,8 @@ func _process_landing() -> void:
 	if on_floor and not _was_on_floor:
 		landed.emit(_last_fall_speed)
 		if _last_fall_speed > 4.0:
-			NTUtil.emit_noise(self, global_position, land_noise_radius * clamp(_last_fall_speed / 8.0, 0.5, 1.5))
+			if makes_noise:
+				NTUtil.emit_noise(self, global_position, land_noise_radius * clamp(_last_fall_speed / 8.0, 0.5, 1.5))
 		if lethal_fall_speed > 0.0 and _last_fall_speed >= lethal_fall_speed:
 			_kill(&"fall")
 		_last_fall_speed = 0.0
@@ -278,7 +296,8 @@ func _process_footsteps(delta: float, input_dir: Vector3) -> void:
 		_step_timer = interval
 		footstep.emit(running)
 		var r := run_noise_radius if running else (crouch_noise_radius if _crouching else walk_noise_radius)
-		NTUtil.emit_noise(self, global_position, r)
+		if makes_noise:
+			NTUtil.emit_noise(self, global_position, r)
 
 
 func _update_state(input_dir: Vector3) -> void:
@@ -290,7 +309,7 @@ func _update_state(input_dir: Vector3) -> void:
 	elif _crouching:
 		s = State.CROUCH
 	elif input_dir.length() > 0.1:
-		s = State.RUN if Input.is_action_pressed("nt_run") else State.WALK
+		s = State.RUN if can_run and Input.is_action_pressed("nt_run") else State.WALK
 	else:
 		s = State.IDLE
 	_set_state(s)
@@ -310,14 +329,19 @@ func _play_state_animation() -> void:
 		return
 	var key: String = State.keys()[state]
 	if state_animations.has(key) and animation_player.has_animation(state_animations[key]):
-		animation_player.play(state_animations[key], 0.15)
+		var anim_name: StringName = state_animations[key]
+		if force_loop_animations and state in [State.IDLE, State.WALK, State.RUN, State.CROUCH, State.AIR, State.HANG, State.GRAB]:
+			var anim := animation_player.get_animation(anim_name)
+			if anim and anim.loop_mode == Animation.LOOP_NONE:
+				anim.loop_mode = Animation.LOOP_LINEAR
+		animation_player.play(anim_name, 0.15)
 
 
 # --- Agachar -----------------------------------------------------------------
 
 func _update_crouch() -> void:
 	if not crouch_is_toggle:
-		var want: bool = input_enabled and Input.is_action_pressed("nt_crouch")
+		var want: bool = can_crouch and input_enabled and Input.is_action_pressed("nt_crouch")
 		if want:
 			_crouching = true
 		elif _crouching and _has_headroom():
@@ -465,9 +489,9 @@ func _find_interaction_target() -> Node:
 		var c: Node = hit.collider
 		var ok := false
 		if c is NTInteractable:
-			ok = (c as NTInteractable).can_interact(self)
+			ok = can_use_objects and (c as NTInteractable).can_interact(self)
 		elif c is NTGrabbable:
-			ok = (c as NTGrabbable).enabled
+			ok = can_grab_objects and (c as NTGrabbable).enabled
 		if not ok:
 			continue
 		var d := global_position.distance_squared_to((c as Node3D).global_position)

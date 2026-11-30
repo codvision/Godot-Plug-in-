@@ -53,7 +53,16 @@ A janela tem três áreas:
 | **Trocar Modelo 3D**: escolha seu .glb/.fbx/.blend e ele entra no lugar da cápsula. Se o modelo tiver animações, elas são conectadas sozinhas | | **Animações por estado**: escolha qual animação toca parado, andando, correndo, agachado... |
 | | | **Câmera**: distância, campo de visão, suavidade |
 
-Tudo pode ser desfeito com **Ctrl+Z**. Lembre de **salvar a cena (Ctrl+S)**.
+**O que dá para editar na janela** (tudo vale de verdade no jogo e pode ser desfeito):
+- **Habilidades** liga/desliga: correr, pular, agachar, agarrar bordas, pegar objetos, usar alavancas, andar em profundidade e fazer barulho.
+- **Tamanho e colisão**: altura e largura do corpo. A cápsula verde na Visualização mostra o tamanho.
+- **Ajuste do modelo**: tamanho, rotação (aponte o rosto para a seta azul) e altura (pés no chão).
+- **Movimento, Pulo e queda, Agachar, Bordas, Interação, Barulho e Controles**: passe o mouse no ⓘ para ver a explicação de cada item.
+- **Sons**: arraste arquivos de áudio. Também há volume e variação de tom.
+- **Animações por estado**: escolha a animação de cada situação. A opção "Repetir em loop" corrige modelos importados sem loop.
+- **Câmera**: distância, para onde olha, campo de visão, suavidade e tremor.
+
+Na barra de cima ficam os botões **Desfazer/Refazer**, **Salvar cena** e **▶ Testar cena**.
 
 ---
 
