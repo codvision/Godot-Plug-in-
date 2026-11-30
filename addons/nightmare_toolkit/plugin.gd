@@ -55,6 +55,7 @@ func _enter_tree() -> void:
 	set_process_input(true)
 	_register_settings()
 	install_input_actions(false)
+	_repair_autoloads()
 
 
 func _exit_tree() -> void:
@@ -175,6 +176,32 @@ func _enable_plugin() -> void:
 func _disable_plugin() -> void:
 	for n in AUTOLOADS:
 		remove_autoload_singleton(n)
+
+
+## Conserta autoloads quebrados (ex.: depois de apagar e colar a pasta do plugin,
+## o Godot 4.4+ perde o UID antigo e não acha mais os arquivos).
+func _repair_autoloads() -> void:
+	var changed := false
+	for n in AUTOLOADS:
+		var key: String = "autoload/" + str(n)
+		var wanted: String = "*" + str(AUTOLOADS[n])
+		if not ProjectSettings.has_setting(key):
+			continue  # plugin desativado de propósito: não mexe
+		var current: String = str(ProjectSettings.get_setting(key))
+		var path := current.trim_prefix("*")
+		var ok := false
+		if path.begins_with("uid://"):
+			var id := ResourceUID.text_to_id(path)
+			ok = id != ResourceUID.INVALID_ID and ResourceUID.has_id(id) and FileAccess.file_exists(ResourceUID.get_id_path(id))
+		else:
+			ok = FileAccess.file_exists(path)
+		if not ok:
+			ProjectSettings.set_setting(key, wanted)
+			changed = true
+			print("Nightmare Toolkit: autoload %s consertado (%s -> %s)." % [n, current, wanted])
+	if changed:
+		ProjectSettings.save()
+		push_warning("Nightmare Toolkit: autoloads consertados. Reinicie o editor (Projeto → Recarregar Projeto Atual) para sumirem os erros.")
 
 
 func install_input_actions(overwrite: bool) -> void:
