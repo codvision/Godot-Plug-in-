@@ -87,6 +87,9 @@ enum State { IDLE, WALK, RUN, CROUCH, AIR, HANG, CLIMB, DEAD }
 ## imported model's animation isn't set to loop.
 @export var force_loop_animations := true
 @export var input_enabled := true
+## On: keyboard/gamepad move the character automatically (nt_* actions).
+## Off: only the Behavior Graph moves it (Add Movement Input, Jump, Set Running...).
+@export var use_builtin_input := true
 
 @export_group("Animation States")
 ## List of animation states. The first one (top to bottom) whose condition is
@@ -121,6 +124,10 @@ var _stand_shape_y := 0.0
 var _ledge_top := Vector3.ZERO
 var _ledge_normal := Vector3.ZERO
 var _was_on_floor := true
+var _ext_move := Vector3.ZERO       # movement input from the graph, used this frame
+var _ext_move_next := Vector3.ZERO  # accumulated for the next frame
+var _graph_run := false
+var _graph_crouch := false
 var _last_fall_speed := 0.0
 var _sound_players := {}
 var current_anim_state: CSAnimState
@@ -158,6 +165,8 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	_ext_move = _ext_move_next
+	_ext_move_next = Vector3.ZERO
 	_update_anim_states(delta)
 	match state:
 		State.DEAD:
@@ -211,7 +220,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not input_enabled or state == State.DEAD:
+	if not input_enabled or not use_builtin_input or state == State.DEAD:
 		return
 	if event.is_action_pressed("nt_jump"):
 		_jump_buffer = jump_buffer_time
@@ -228,25 +237,50 @@ func _unhandled_input(event: InputEvent) -> void:
 func _get_input_direction() -> Vector3:
 	if not input_enabled:
 		return Vector3.ZERO
-	var v := Input.get_vector("nt_move_left", "nt_move_right", "nt_move_forward", "nt_move_back")
+	var dir := Vector3.ZERO
+	if use_builtin_input:
+		dir = axis_to_world(get_move_axis())
+	dir += _ext_move
+	return dir.limit_length(1.0)
+
+
+## Raw movement axes from keyboard/gamepad: x = right(+)/left(-), y = forward(+)/back(-).
+func get_move_axis() -> Vector2:
+	var v := Input.get_vector("nt_move_left", "nt_move_right", "nt_move_back", "nt_move_forward")
 	if not allow_depth_movement:
 		v.y = 0.0
+	return v
+
+
+## Converts axes (x = right, y = forward) to a world direction (side view or camera relative).
+func axis_to_world(axis: Vector2) -> Vector3:
 	var right := NTUtil.flat(world_right).normalized()
 	var fwd := NTUtil.flat(world_forward).normalized()
-	if camera_relative:
+	if camera_relative and is_inside_tree():
 		var cam := get_viewport().get_camera_3d()
 		if cam:
 			right = NTUtil.flat(cam.global_basis.x).normalized()
 			fwd = NTUtil.flat(-cam.global_basis.z).normalized()
-	var dir := right * v.x + fwd * (-v.y * depth_speed_scale)
-	return dir.limit_length(1.0)
+	return (right * axis.x + fwd * (axis.y * depth_speed_scale)).limit_length(1.0)
+
+
+func _wants_run() -> bool:
+	if not can_run or not input_enabled:
+		return false
+	return _graph_run or (use_builtin_input and Input.is_action_pressed("nt_run"))
+
+
+func _wants_crouch() -> bool:
+	if not can_crouch or not input_enabled:
+		return false
+	return _graph_crouch or (use_builtin_input and Input.is_action_pressed("nt_crouch"))
 
 
 func _current_speed() -> float:
 	var s := walk_speed
 	if _crouching:
 		s = crouch_speed
-	elif can_run and Input.is_action_pressed("nt_run") and input_enabled:
+	elif _wants_run():
 		s = run_speed
 	return s
 
@@ -326,7 +360,7 @@ func _update_state(input_dir: Vector3) -> void:
 	elif _crouching:
 		s = State.CROUCH
 	elif input_dir.length() > 0.1:
-		s = State.RUN if can_run and Input.is_action_pressed("nt_run") else State.WALK
+		s = State.RUN if _wants_run() else State.WALK
 	else:
 		s = State.IDLE
 	_set_state(s)
@@ -358,7 +392,7 @@ func _play_state_animation() -> void:
 
 func _update_crouch() -> void:
 	if not crouch_is_toggle:
-		var want: bool = can_crouch and input_enabled and Input.is_action_pressed("nt_crouch")
+		var want: bool = _wants_crouch()
 		if want:
 			_crouching = true
 		elif _crouching and _has_headroom():
@@ -450,7 +484,7 @@ func _process_hang() -> void:
 	if not input_enabled:
 		return
 	var input_dir := _get_input_direction()
-	if input_dir.dot(facing) > 0.6 and Input.is_action_pressed("nt_run"):
+	if input_dir.dot(facing) > 0.6 and _wants_run():
 		_climb_ledge()
 
 
@@ -476,6 +510,76 @@ func _drop_from_ledge() -> void:
 	global_position += _ledge_normal * 0.1
 	velocity = Vector3.ZERO
 	_set_state(State.AIR)
+
+
+# --- Movement API (used by the Behavior Graph) -------------------------------
+
+## Adds movement in a world direction for the next frame (like holding a stick).
+## Call it every frame to keep moving. Length is clamped to 1 together with other input.
+func add_movement_input(direction: Vector3, scale: float = 1.0) -> void:
+	_ext_move_next += NTUtil.flat(direction) * scale
+
+
+## Adds movement from axes: x = right(+)/left(-), y = forward(+)/back(-).
+func add_movement_axis(axis_x: float, axis_y: float) -> void:
+	_ext_move_next += axis_to_world(Vector2(axis_x, axis_y))
+
+
+## Jumps following the character rules (on floor/coyote time, not crouching).
+## While hanging on a ledge, climbs up.
+func request_jump() -> void:
+	if state == State.HANG:
+		_climb_ledge()
+	elif can_jump:
+		_jump_buffer = jump_buffer_time
+
+
+## Graph-controlled run (stays on until set to false).
+func set_running(on: bool) -> void:
+	_graph_run = on
+
+
+## Graph-controlled crouch (stays on until set to false).
+func set_crouching(on: bool) -> void:
+	_graph_crouch = on
+	if crouch_is_toggle:
+		_crouching = on and can_crouch
+	if state == State.HANG and on:
+		_drop_from_ledge()
+
+
+## Launches the character (knockback, trampoline, dash...).
+func launch(launch_velocity: Vector3, override_xy: bool = false, override_z: bool = true) -> void:
+	if override_xy:
+		velocity.x = launch_velocity.x
+		velocity.z = launch_velocity.z
+	else:
+		velocity.x += launch_velocity.x
+		velocity.z += launch_velocity.z
+	velocity.y = launch_velocity.y if override_z else velocity.y + launch_velocity.y
+
+
+func stop_movement() -> void:
+	velocity = Vector3.ZERO
+	_ext_move_next = Vector3.ZERO
+
+
+## Turns the character to a direction (instant or smoothly with turn_speed).
+func face_direction(direction: Vector3, instant: bool = false) -> void:
+	var d := NTUtil.flat(direction)
+	if d.length() < 0.01:
+		return
+	facing = d.normalized()
+	if instant:
+		_update_facing(Vector3.ZERO, 1.0)
+
+
+func is_moving() -> bool:
+	return Vector2(velocity.x, velocity.z).length() > 0.1
+
+
+func is_running() -> bool:
+	return state == State.RUN
 
 
 # --- Life / death ------------------------------------------------------------

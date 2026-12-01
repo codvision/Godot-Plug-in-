@@ -89,7 +89,7 @@ func _build() -> void:
 				_data_links[to] = {}
 			_data_links[to][tp] = [from, fp]
 	set_process(_events.has("on_update") or _events.has("on_timer"))
-	set_physics_process(_events.has("on_anim_update"))
+	set_physics_process(_events.has("on_anim_update") or _events.has("on_move_input"))
 
 
 func _connect_character_signals() -> void:
@@ -126,7 +126,13 @@ func _process(delta: float) -> void:
 
 func _physics_process(delta: float) -> void:
 	_steps = 0
-	if not enabled or not _events.has("on_anim_update"):
+	if not enabled:
+		return
+	if _events.has("on_move_input") and character and character.has_method("get_move_axis"):
+		var axis: Vector2 = character.call("get_move_axis")
+		var dir: Vector3 = character.call("axis_to_world", axis)
+		_fire("on_move_input", {"axis_x": axis.x, "axis_y": axis.y, "direction": dir})
+	if not _events.has("on_anim_update"):
 		return
 	var speed := 0.0
 	var in_air := false
@@ -580,6 +586,24 @@ func _eval_inner(id: String, port: int) -> Variant:
 		"is_action_pressed":
 			var act := StringName(str(p.get("acao", "")))
 			return InputMap.has_action(act) and Input.is_action_pressed(act)
+		"get_move_input":
+			if c and c.has_method("get_move_axis"):
+				var axis: Vector2 = c.call("get_move_axis")
+				match out_name:
+					"axis_x":
+						return axis.x
+					"axis_y":
+						return axis.y
+					"direction":
+						return c.call("axis_to_world", axis)
+			return 0.0 if out_name != "direction" else Vector3.ZERO
+		"is_moving":
+			return c != null and c.has_method("is_moving") and bool(c.call("is_moving"))
+		"is_running":
+			return c != null and c.has_method("is_running") and bool(c.call("is_running"))
+		"get_facing":
+			var f = c.get("facing") if c else null
+			return f if f is Vector3 else Vector3.FORWARD
 		"get_anim_state":
 			return str(c.call("get_anim_state_name")) if c and c.has_method("get_anim_state_name") else ""
 		"get_node":
@@ -605,6 +629,44 @@ func _do_action(id: String, type: String, p: Dictionary) -> Dictionary:
 				var v := float(_in(id, pair[0]))
 				if v >= 0.0 and pair[1] in c:
 					c.set(pair[1], v)
+		"add_movement_input":
+			if c and c.has_method("add_movement_input"):
+				c.call("add_movement_input", _in(id, "direction"), float(_in(id, "scale")))
+		"add_movement_axis":
+			if c and c.has_method("add_movement_axis"):
+				c.call("add_movement_axis", float(_in(id, "axis_x")), float(_in(id, "axis_y")))
+		"request_jump":
+			if c and c.has_method("request_jump"):
+				c.call("request_jump")
+		"set_running":
+			if c and c.has_method("set_running"):
+				c.call("set_running", bool(_in(id, "running")))
+		"set_crouching":
+			if c and c.has_method("set_crouching"):
+				c.call("set_crouching", bool(_in(id, "crouching")))
+		"launch_character":
+			if c and c.has_method("launch"):
+				c.call("launch", _in(id, "velocity"), bool(_in(id, "override_xy")), bool(_in(id, "override_z")))
+			elif c is CharacterBody3D:
+				(c as CharacterBody3D).velocity += _in(id, "velocity")
+		"set_velocity":
+			if c is CharacterBody3D:
+				(c as CharacterBody3D).velocity = _in(id, "velocity")
+		"stop_movement":
+			if c and c.has_method("stop_movement"):
+				c.call("stop_movement")
+			elif c is CharacterBody3D:
+				(c as CharacterBody3D).velocity = Vector3.ZERO
+		"face_direction":
+			if c and c.has_method("face_direction"):
+				c.call("face_direction", _in(id, "direction"), bool(_in(id, "instant")))
+		"set_builtin_input":
+			if c and "use_builtin_input" in c:
+				c.set("use_builtin_input", bool(_in(id, "enabled")))
+		"set_gravity":
+			if c and "gravity_multiplier" in c:
+				c.set("gravity_multiplier", float(_in(id, "up")))
+				c.set("fall_gravity_multiplier", float(_in(id, "down")))
 		"set_position":
 			if c is Node3D:
 				(c as Node3D).global_position = _in(id, "posicao")

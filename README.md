@@ -124,7 +124,8 @@ Open it from the **Behavior** bottom panel or the Configurator tab.
 | **Vectors** | Make/Break Vector, Vector + − ×, Length, Distance, Normalize, Make/Break Rotator, Get Forward Vector, Make/Break Transform |
 | **Arrays** | Make Array, Length, Get, Contains, Add, Remove, Clear |
 | **Text** | Append, To String, To Name, To Text, Format Text |
-| **Character** | Self, Get Velocity/Speed/Location/Rotation/Transform, Is On Floor/Falling/Crouching/Hidden, Get Character State, Is Input Action Pressed, Jump, Set Speeds, Set Location, Set Transform, Set Hidden, Set Input Enabled, Set Respawn Point, Kill Character |
+| **Character** | Self, Get Velocity/Speed/Location/Rotation/Transform, Is On Floor/Falling/Crouching/Hidden, Get Character State, Is Input Action Pressed, Set Location, Set Transform, Set Hidden, Set Input Enabled, Set Respawn Point, Kill Character |
+| **Movement** | **Input Axis Move** (event with Axis X/Y and World Direction), **Add Movement Input**, Add Movement Input (Axes), **Jump**, Launch Jump (Force), **Set Running**, **Set Crouching**, **Launch Character**, Set Velocity, Stop Movement Immediately, Face Direction, Set Speeds, Set Gravity Scale, **Set Built-in Input Enabled**, Get Movement Input, Is Moving, Is Running, Get Facing Direction |
 | **Animation** | Event Update Animation, On Animation State Changed, Get Animation State, Play/Stop Animation State, Play Animation, Set Animation Play Rate, Attach to/Detach from Socket |
 | **Camera** | Camera Shake, Set Camera Shake Enabled, Stop Camera Shake, Camera Focus On, Camera Release Focus, Set/Reset Camera Framing |
 | **Effects** | Print String, Make Noise, Play Sound, Spawn Scene |
@@ -141,6 +142,17 @@ Open it from the **Behavior** bottom panel or the Configurator tab.
 - **● LIVE:** run the game (F5) and executing nodes light up.
 
 **Example:** `On Landed` → (Fall Speed `>` 7) → `Branch` → True → `Camera Shake`
+
+### Controlling movement from the graph
+By default the CharacterSystem moves by itself with keyboard/gamepad (**Built-in keyboard/gamepad movement**, in Configurator → Controls). You can:
+- **Add on top of it:** e.g. `Event Tick` → `Add Movement Input` (wind pushing the character), `Launch Character` (trampoline), `Set Running` (forced run in a chase).
+- **Take full control:** turn off *Built-in keyboard/gamepad movement* (or use `Set Built-in Input Enabled` = false), then rebuild the controls in the graph:
+  - `Input Axis Move` → (Axis X × 0.5 for a slow walk) → `Add Movement Input (Axes)`;
+  - `Input Action Pressed (nt_jump)` → `Jump`;
+  - `Input Action Pressed/Released (nt_run)` → `Set Running` true/false;
+  - `Input Action Pressed/Released (nt_crouch)` → `Set Crouching` true/false.
+
+  The character still applies its rules: speeds, acceleration, gravity, ledges, noise and animations.
 
 ---
 

@@ -326,9 +326,9 @@ const NODES := {
 		"fields": [["acao", "Action", "action", "nt_run"]], "out": [["r", "", "bool"]]},
 
 	# ============================== CHARACTER (actions) ==============================
-	"jump": {"title": "Jump", "cat": "Character", "kind": "exec",
+	"jump": {"title": "Launch Jump (Force)", "cat": "Movement", "kind": "exec",
 		"in": [["forca", "Force", "float", 4.6]], "out": [THEN]},
-	"set_speed": {"title": "Set Speeds", "cat": "Character", "kind": "exec",
+	"set_speed": {"title": "Set Speeds", "cat": "Movement", "kind": "exec",
 		"in": [["andar", "Walk (-1 = keep)", "float", -1.0], ["correr", "Run (-1 = keep)", "float", -1.0],
 			["agachado", "Crouch (-1 = keep)", "float", -1.0]], "out": [THEN]},
 	"set_position": {"title": "Set Location (Teleport)", "cat": "Character", "kind": "exec",
@@ -343,6 +343,37 @@ const NODES := {
 		"in": [["salvar_jogo", "Also Save Game (slot, -1 = no)", "int", -1]], "out": [THEN]},
 	"kill": {"title": "Kill Character", "cat": "Character", "kind": "exec",
 		"in": [["motivo", "Reason", "string", "graph"]], "out": [THEN]},
+
+	# ============================== MOVEMENT ==============================
+	"on_move_input": {"title": "Input Axis Move", "cat": "Movement", "kind": "event",
+		"out": [THEN, ["axis_x", "Axis X (right +)", "float"], ["axis_y", "Axis Y (forward +)", "float"],
+			["direction", "World Direction", "vector3"]]},
+	"add_movement_input": {"title": "Add Movement Input", "cat": "Movement", "kind": "exec",
+		"in": [["direction", "World Direction", "vector3", Vector3.RIGHT], ["scale", "Scale Value", "float", 1.0]], "out": [THEN]},
+	"add_movement_axis": {"title": "Add Movement Input (Axes)", "cat": "Movement", "kind": "exec",
+		"in": [["axis_x", "Axis X (right +)", "float", 0.0], ["axis_y", "Axis Y (forward +)", "float", 0.0]], "out": [THEN]},
+	"request_jump": {"title": "Jump", "cat": "Movement", "kind": "exec", "out": [THEN]},
+	"set_running": {"title": "Set Running", "cat": "Movement", "kind": "exec",
+		"in": [["running", "Running", "bool", true]], "out": [THEN]},
+	"set_crouching": {"title": "Set Crouching", "cat": "Movement", "kind": "exec",
+		"in": [["crouching", "Crouching", "bool", true]], "out": [THEN]},
+	"launch_character": {"title": "Launch Character", "cat": "Movement", "kind": "exec",
+		"in": [["velocity", "Launch Velocity", "vector3", Vector3(0, 6, 0)], ["override_xy", "XY Override", "bool", false],
+			["override_z", "Z Override (up)", "bool", true]], "out": [THEN]},
+	"set_velocity": {"title": "Set Velocity", "cat": "Movement", "kind": "exec",
+		"in": [["velocity", "Velocity", "vector3", Vector3.ZERO]], "out": [THEN]},
+	"stop_movement": {"title": "Stop Movement Immediately", "cat": "Movement", "kind": "exec", "out": [THEN]},
+	"face_direction": {"title": "Face Direction", "cat": "Movement", "kind": "exec",
+		"in": [["direction", "Direction", "vector3", Vector3.RIGHT], ["instant", "Instant", "bool", false]], "out": [THEN]},
+	"set_builtin_input": {"title": "Set Built-in Input Enabled", "cat": "Movement", "kind": "exec",
+		"in": [["enabled", "Enabled", "bool", true]], "out": [THEN]},
+	"set_gravity": {"title": "Set Gravity Scale", "cat": "Movement", "kind": "exec",
+		"in": [["up", "Going Up", "float", 1.0], ["down", "Falling", "float", 1.6]], "out": [THEN]},
+	"get_move_input": {"title": "Get Movement Input", "cat": "Movement", "kind": "pure",
+		"out": [["axis_x", "Axis X (right +)", "float"], ["axis_y", "Axis Y (forward +)", "float"], ["direction", "World Direction", "vector3"]]},
+	"is_moving": {"title": "Is Moving", "cat": "Movement", "kind": "pure", "out": [["r", "", "bool"]]},
+	"is_running": {"title": "Is Running", "cat": "Movement", "kind": "pure", "out": [["r", "", "bool"]]},
+	"get_facing": {"title": "Get Facing Direction", "cat": "Movement", "kind": "pure", "out": [["r", "Facing", "vector3"]]},
 
 	# ============================== ANIMATION ==============================
 	"on_anim_update": {"title": "Event Update Animation", "cat": "Animation", "kind": "event",
@@ -419,7 +450,7 @@ const NODES := {
 }
 
 const CATEGORY_ORDER := ["Events", "Flow Control", "Variables", "Math", "Logic", "Vectors", "Arrays", "Text",
-	"Character", "Animation", "Camera", "Effects", "Advanced", "Organization"]
+	"Character", "Movement", "Animation", "Camera", "Effects", "Advanced", "Organization"]
 
 const DESCRIPTIONS := {
 	"on_start": "Runs once when the game/level starts.",
@@ -464,6 +495,20 @@ const DESCRIPTIONS := {
 	"make_array": "Creates a list from the connected values (use Item Count for the size).",
 	"array_add": "Adds an item to an Array variable.",
 	"self": "Reference to the character itself (Object).",
+	"on_move_input": "Runs every physics frame with the movement axes of keyboard/gamepad (even when built-in input is off).",
+	"add_movement_input": "Moves the character in a world direction this frame (call it every frame, e.g. from Input Axis Move).",
+	"add_movement_axis": "Moves the character using axes: X = right/left, Y = forward/back (depth).",
+	"request_jump": "Jumps following the character rules (floor, coyote time, jump buffer). Climbs when hanging.",
+	"jump": "Sets the upward velocity directly (ignores the rules: works in the air too).",
+	"set_running": "Makes the character run (stays until set to false).",
+	"set_crouching": "Makes the character crouch (stays until set to false).",
+	"launch_character": "Adds or replaces velocity (knockback, trampoline, dash).",
+	"set_velocity": "Replaces the character velocity.",
+	"stop_movement": "Stops the character immediately.",
+	"face_direction": "Turns the character to a direction.",
+	"set_builtin_input": "Off: keyboard/gamepad stop moving the character automatically, so the graph is in full control.",
+	"set_gravity": "Changes the gravity multipliers (going up / falling).",
+	"get_move_input": "Movement axes of keyboard/gamepad right now.",
 	"is_action_pressed": "True while the input action is held down.",
 	"set_hidden": "Makes the character hidden (enemies can't see it) or visible.",
 	"set_position": "Moves the character instantly to a location.",

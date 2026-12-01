@@ -60,6 +60,7 @@ const FIELDS := [
 	]],
 	["Controls", [
 		["input_enabled", "Input enabled at start"],
+		["use_builtin_input", "Built-in keyboard/gamepad movement"],
 		["camera_relative", "Direction follows camera"],
 	]],
 ]
@@ -88,6 +89,7 @@ const TIPS := {
 	"crouch_height_scale": "Fraction of normal height while crouching (0.6 = 60%).",
 	"ledge_max_height": "How high above the feet the character can grab.",
 	"hang_offset": "Distance between feet and ledge while hanging.",
+	"use_builtin_input": "On: keyboard/gamepad move the character automatically. Off: only the Behavior Graph moves it (Add Movement Input, Jump, Set Running...).",
 	"camera_relative": "On: 'right' is the camera's right. Off: world X axis (better for side-view cameras).",
 	"shake_enabled": "Off: this camera never shakes (scares, enemies, triggers).",
 	"shake_intensity": "Multiplies every shake strength (0.5 = half).",
