@@ -686,6 +686,64 @@ func release_grab() -> void:
 	_grab_facing = Vector3.ZERO
 
 
+# --- Material slots ----------------------------------------------------------
+
+## Every material slot of the character's meshes (inside visual_root), in a
+## stable order: [[MeshInstance3D, surface], ...]. Slot numbers match the
+## "#" shown in the Configurator → Materials.
+func get_material_slots() -> Array:
+	var out: Array = []
+	_collect_material_slots(visual_root if visual_root else self, out)
+	return out
+
+
+func _collect_material_slots(n: Node, out: Array) -> void:
+	if n is MeshInstance3D and (n as MeshInstance3D).mesh:
+		for i in (n as MeshInstance3D).mesh.get_surface_count():
+			out.append([n, i])
+	for c in n.get_children():
+		_collect_material_slots(c, out)
+
+
+func get_material_slot_count() -> int:
+	return get_material_slots().size()
+
+
+## Current material of a slot (override or original).
+func get_material_slot(index: int) -> Material:
+	var slots := get_material_slots()
+	if index < 0 or index >= slots.size():
+		return null
+	var mi: MeshInstance3D = slots[index][0]
+	var m := mi.get_surface_override_material(slots[index][1])
+	return m if m else mi.mesh.surface_get_material(slots[index][1])
+
+
+## Replaces the material of a slot (null = back to the original).
+func set_material_slot(index: int, material: Material) -> void:
+	var slots := get_material_slots()
+	if index < 0 or index >= slots.size():
+		push_warning("CharacterSystem: material slot %d does not exist." % index)
+		return
+	(slots[index][0] as MeshInstance3D).set_surface_override_material(slots[index][1], material)
+
+
+## Tints a slot (makes the material unique to this character first).
+func set_material_slot_color(index: int, color: Color) -> void:
+	var slots := get_material_slots()
+	if index < 0 or index >= slots.size():
+		return
+	var mi: MeshInstance3D = slots[index][0]
+	var surf: int = slots[index][1]
+	var m := mi.get_surface_override_material(surf)
+	if m == null:
+		var orig := mi.mesh.surface_get_material(surf)
+		m = (orig.duplicate() if orig else StandardMaterial3D.new()) as Material
+		mi.set_surface_override_material(surf, m)
+	if m is BaseMaterial3D:
+		(m as BaseMaterial3D).albedo_color = color
+
+
 # --- Life / death ------------------------------------------------------------
 
 func _kill(reason: StringName) -> void:

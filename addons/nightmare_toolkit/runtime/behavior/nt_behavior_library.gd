@@ -402,6 +402,14 @@ const NODES := {
 	"socket_detach": {"title": "Detach from Socket", "cat": "Animation", "kind": "exec",
 		"in": [["socket", "Socket", "string", ""]], "out": [THEN]},
 
+	"set_material_slot": {"title": "Set Material Slot", "cat": "Animation", "kind": "exec",
+		"in": [["slot", "Slot #", "int", 0]],
+		"fields": [["material", "Material (empty = original)", "resource:Material", null]], "out": [THEN]},
+	"set_material_color": {"title": "Set Material Slot Color", "cat": "Animation", "kind": "exec",
+		"in": [["slot", "Slot #", "int", 0], ["rgb", "Color (R, G, B 0-1)", "vector3", Vector3.ONE], ["alpha", "Alpha", "float", 1.0]],
+		"out": [THEN]},
+	"get_material_slot_count": {"title": "Get Material Slot Count", "cat": "Animation", "kind": "pure", "out": [["r", "Count", "int"]]},
+
 	# ============================== CAMERA ==============================
 	"shake": {"title": "Camera Shake", "cat": "Camera", "kind": "exec",
 		"in": [["forca", "Strength (0-1)", "float", 0.4]], "out": [THEN]},
@@ -527,6 +535,8 @@ const DESCRIPTIONS := {
 	"play_anim": "Plays an animation directly (until animation states switch again).",
 	"socket_attach": "Attaches an object to a socket/bone of the character.",
 	"socket_detach": "Removes whatever is in the socket.",
+	"set_material_slot": "Replaces the material of a character slot (# shown in Configurator → Materials). Empty = original.",
+	"set_material_color": "Tints a character material slot (e.g. wet, burned, highlighted).",
 	"shake": "Shakes the camera (does nothing if shake is disabled).",
 	"camera_focus": "Makes the camera look at a node for some seconds.",
 	"camera_framing": "Changes the camera framing with a smooth blend.",

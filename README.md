@@ -62,6 +62,14 @@ Everything else in the plugin supports these three: visual scripting (Behavior G
 
 Top bar: Undo/Redo, Save Scene, ▶ Play Scene, 🎞 Animations & Sockets.
 
+### 🎨 Materials
+Click **🎨 Materials** in the Components list, or **→ Materials** in the character details. Every mesh of the character is listed with its **material slots**. For each slot you can:
+- **swap the whole material** by dragging a material onto it;
+- edit **Color, Texture, Normal map, Roughness and Metallic** directly. An editable copy of the original material is created, so the model file is never changed;
+- click **Reset to original**, or open the material in the Inspector.
+
+Each slot has a number (`#0`, `#1`...) that is used **in game** by the graph nodes **Set Material Slot**, **Set Material Slot Color** and **Get Material Slot Count**, or in code with `set_material_slot(index, material)` and `set_material_slot_color(index, color)`.
+
 ### 🎞 Animation Editor
 **Animation States:** add as many as you want. Each state has:
 - a **name** (e.g. "Pull Object");
@@ -132,7 +140,7 @@ Open it from the **Behavior** bottom panel or the Configurator tab.
 | **Text** | Append, To String, To Name, To Text, Format Text |
 | **Character** | Self, Get Velocity/Speed/Location/Rotation/Transform, Is On Floor/Falling/Crouching/Hidden, Get Character State, Is Input Action Pressed, Set Location, Set Transform, Set Hidden, Set Input Enabled, Set Respawn Point, Kill Character |
 | **Movement** | **Input Axis Move** (event with Axis X/Y and World Direction), **Add Movement Input**, Add Movement Input (Axes), **Jump**, Launch Jump (Force), **Set Running**, **Set Crouching**, **Launch Character**, Set Velocity, Stop Movement Immediately, Face Direction, Set Speeds, Set Gravity Scale, **Set Built-in Input Enabled**, Get Movement Input, Is Moving, Is Running, **Is Pushing**, **Is Pulling**, Get Grabbed Object, **Set Grabbing**, Get Facing Direction |
-| **Animation** | Event Update Animation, On Animation State Changed, Get Animation State, Play/Stop Animation State, Play Animation, Set Animation Play Rate, Attach to/Detach from Socket |
+| **Animation** | Set Material Slot, Set Material Slot Color, Get Material Slot Count, Event Update Animation, On Animation State Changed, Get Animation State, Play/Stop Animation State, Play Animation, Set Animation Play Rate, Attach to/Detach from Socket |
 | **Camera** | Camera Shake, Set Camera Shake Enabled, Stop Camera Shake, Camera Focus On, Camera Release Focus, Set/Reset Camera Framing |
 | **Effects** | Print String, Make Noise, Play Sound, Spawn Scene |
 | **Advanced** | Get Node by Path, Is Valid, Get/Set Property, Call Function, Set Visibility |

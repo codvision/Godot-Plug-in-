@@ -607,6 +607,8 @@ func _eval_inner(id: String, port: int) -> Variant:
 			return c != null and bool(c.get("is_pulling"))
 		"get_grabbed_object":
 			return c.get("grabbed_object") if c else null
+		"get_material_slot_count":
+			return int(c.call("get_material_slot_count")) if c and c.has_method("get_material_slot_count") else 0
 		"get_facing":
 			var f = c.get("facing") if c else null
 			return f if f is Vector3 else Vector3.FORWARD
@@ -669,6 +671,14 @@ func _do_action(id: String, type: String, p: Dictionary) -> Dictionary:
 		"set_grabbing":
 			if c and c.has_method("set_grabbing"):
 				c.call("set_grabbing", bool(_in(id, "grabbing")))
+		"set_material_slot":
+			if c and c.has_method("set_material_slot"):
+				var m = p.get("material")
+				c.call("set_material_slot", int(_in(id, "slot")), m if m is Material else null)
+		"set_material_color":
+			if c and c.has_method("set_material_slot_color"):
+				var rgb: Vector3 = _in(id, "rgb")
+				c.call("set_material_slot_color", int(_in(id, "slot")), Color(rgb.x, rgb.y, rgb.z, float(_in(id, "alpha"))))
 		"set_builtin_input":
 			if c and "use_builtin_input" in c:
 				c.set("use_builtin_input", bool(_in(id, "enabled")))

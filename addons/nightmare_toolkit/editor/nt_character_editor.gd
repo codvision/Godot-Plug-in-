@@ -150,6 +150,8 @@ var _history_connected := false
 var _selected: Node
 var _sel_item: TreeItem
 var _building_tree := false
+var _materials_view := false
+const MATERIALS_ITEM := "__materials__"
 
 
 func _init() -> void:
@@ -363,8 +365,14 @@ func _refresh_components() -> void:
 	root_item.set_text(0, "%s (Character)" % _ch.name)
 	root_item.set_icon(0, _icon_for(_ch))
 	root_item.set_metadata(0, _ch.get_path())
-	if _selected_node() == _ch:
+	if _selected_node() == _ch and not _materials_view:
 		_sel_item = root_item
+	var mat_item := _comp_tree.create_item(root_item)
+	mat_item.set_text(0, "🎨 Materials  — %d slot(s)" % _material_slots().size())
+	mat_item.set_metadata(0, MATERIALS_ITEM)
+	mat_item.set_tooltip_text(0, "Material slots of every mesh of the character")
+	if _materials_view:
+		_sel_item = mat_item
 	_add_tree_items(_ch, root_item)
 	if _sel_item:
 		_sel_item.select(0)
@@ -436,15 +444,21 @@ func _on_comp_selected() -> void:
 	var item := _comp_tree.get_selected()
 	if item == null:
 		return
-	var n := get_tree().root.get_node_or_null(item.get_metadata(0))
-	if n and n != _selected:
+	var md = item.get_metadata(0)
+	if md is String and md == MATERIALS_ITEM:
+		_materials_view = true
+		_refresh_details()
+		return
+	var n := get_tree().root.get_node_or_null(md)
+	if n and (n != _selected or _materials_view):
+		_materials_view = false
 		_selected = n
 		_refresh_details()
 
 
 func _on_comp_activated() -> void:
 	var item := _comp_tree.get_selected()
-	if item == null:
+	if item == null or (item.get_metadata(0) is String and item.get_metadata(0) == MATERIALS_ITEM):
 		return
 	var n := get_tree().root.get_node_or_null(item.get_metadata(0))
 	if n:
@@ -641,6 +655,9 @@ func _refresh_details() -> void:
 	for c in _details.get_children():
 		_details.remove_child(c)
 		c.queue_free()
+	if _materials_view:
+		_details_materials()
+		return
 	var n := _selected_node()
 	var kind := _component_kind(n)
 	_details_header(n, kind)
@@ -723,6 +740,11 @@ func _details_header(n: Node, kind: String) -> void:
 			b.tooltip_text = "Show details of this component"
 			b.pressed.connect(_select_component.bind(comp[1]))
 			actions.add_child(b)
+		var mb := Button.new()
+		mb.text = "→ Materials"
+		mb.tooltip_text = "Material slots of the character meshes"
+		mb.pressed.connect(_show_materials)
+		actions.add_child(mb)
 	else:
 		var back := Button.new()
 		back.text = "← Character"
@@ -762,10 +784,198 @@ func _quick_components() -> Array:
 	return out
 
 
+func _show_materials() -> void:
+	_materials_view = true
+	_refresh_components()
+	_refresh_details()
+
+
 func _select_component(n: Node) -> void:
+	_materials_view = false
 	_selected = n
 	_refresh_components()
 	_refresh_details()
+
+
+# --- Materials -----------------------------------------------------------------
+
+## Every material slot of the character: [[MeshInstance3D, surface index], ...]
+## (same order as CharacterSystem.get_material_slot(), used by the graph).
+func _material_slots() -> Array:
+	var out: Array = []
+	var vis = _ch.get("visual_root") if _valid() else null
+	if vis is Node:
+		_collect_slots(vis as Node, out)
+	return out
+
+
+func _collect_slots(n: Node, out: Array) -> void:
+	if n is MeshInstance3D and (n as MeshInstance3D).mesh:
+		for i in (n as MeshInstance3D).mesh.get_surface_count():
+			out.append([n, i])
+	for c in n.get_children():
+		_collect_slots(c, out)
+
+
+func _material_name(m: Material) -> String:
+	if m == null:
+		return "none"
+	if m.resource_name != "":
+		return m.resource_name
+	if m.resource_path != "" and not m.resource_path.contains("::"):
+		return m.resource_path.get_file()
+	return m.get_class()
+
+
+func _details_materials() -> void:
+	var title := Label.new()
+	title.text = "🎨 Materials"
+	title.add_theme_font_size_override("font_size", 17)
+	_details.add_child(title)
+	var back := Button.new()
+	back.text = "← Character"
+	back.pressed.connect(_select_component.bind(_ch))
+	_details.add_child(back)
+	_hint("Every mesh of the character and its material slots. Swap a slot's material, or change color/texture directly (an editable copy of the original material is created). \"Reset\" returns to the model's original material.")
+	var slots := _material_slots()
+	if slots.is_empty():
+		_hint("No meshes found inside Visual. Swap the 3D model first.")
+		return
+	var last_mesh: Node = null
+	for idx in slots.size():
+		var mi: MeshInstance3D = slots[idx][0]
+		var surf: int = slots[idx][1]
+		if mi != last_mesh:
+			_section(_details, "🧊 " + String(mi.name))
+			last_mesh = mi
+		var orig: Material = mi.mesh.surface_get_material(surf)
+		var ov: Material = mi.get_surface_override_material(surf)
+		var eff: Material = ov if ov else orig
+		var head := Label.new()
+		head.text = "Slot %d  (#%d)  —  %s%s" % [surf, idx, _material_name(eff), "  [override]" if ov else ""]
+		head.modulate = Color(0.85, 0.85, 1.0)
+		head.tooltip_text = "Global slot index #%d is used by the graph node \"Set Material Slot\"." % idx
+		_details.add_child(head)
+
+		var mrow := _row("Material", "Drop a material here to replace this slot. Empty = original material.")
+		var picker := EditorResourcePicker.new()
+		picker.base_type = "Material"
+		picker.edited_resource = ov
+		picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		picker.resource_changed.connect(_on_slot_material_changed.bind(mi, surf))
+		mrow.add_child(picker)
+
+		if eff is BaseMaterial3D:
+			var bm := eff as BaseMaterial3D
+			var crow := _row("Color", "Albedo color (tints the texture).")
+			var cp := ColorPickerButton.new()
+			cp.color = bm.albedo_color
+			cp.custom_minimum_size = Vector2(60, 24)
+			cp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			cp.color_changed.connect(_on_slot_prop_changed.bind(mi, surf, "albedo_color"))
+			crow.add_child(cp)
+			_slot_texture_row(mi, surf, "Texture", "albedo_texture", bm.albedo_texture)
+			_slot_texture_row(mi, surf, "Normal map", "normal_texture", bm.normal_texture)
+			_add_slider("Roughness", bm.roughness, 0.0, 1.0, 0.01, "0 = shiny, 1 = matte.", _on_slot_float_changed.bind(mi, surf, "roughness"))
+			_add_slider("Metallic", bm.metallic, 0.0, 1.0, 0.01, "0 = non-metal, 1 = metal.", _on_slot_float_changed.bind(mi, surf, "metallic"))
+		elif eff is ShaderMaterial:
+			_hint("Shader material: edit its parameters in the Inspector.")
+		var brow := HBoxContainer.new()
+		_details.add_child(brow)
+		if ov:
+			var reset := Button.new()
+			reset.text = "Reset to original"
+			reset.pressed.connect(_on_slot_material_changed.bind(null, mi, surf))
+			brow.add_child(reset)
+		if eff:
+			var insp := Button.new()
+			insp.text = "Edit in Inspector"
+			insp.pressed.connect(_edit_slot_in_inspector.bind(mi, surf))
+			brow.add_child(insp)
+
+
+func _slot_texture_row(mi: MeshInstance3D, surf: int, label: String, prop: String, current: Texture2D) -> void:
+	var row := _row(label, "Drag an image (Texture2D) from the FileSystem here.")
+	var tp := EditorResourcePicker.new()
+	tp.base_type = "Texture2D"
+	tp.edited_resource = current
+	tp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tp.resource_changed.connect(_on_slot_prop_changed.bind(mi, surf, prop))
+	row.add_child(tp)
+
+
+func _on_slot_float_changed(v: float, mi: MeshInstance3D, surf: int, prop: String) -> void:
+	_on_slot_prop_changed(v, mi, surf, prop)
+
+
+## Meshes inside an instanced model need "editable children" so overrides are saved.
+func _make_editable(mi: Node) -> void:
+	var root := EditorInterface.get_edited_scene_root()
+	if root == null or mi.owner == root or mi.owner == null:
+		return
+	var inst := mi.owner
+	while inst and inst.owner != root and inst.owner != null:
+		inst = inst.owner
+	if inst and not root.is_editable_instance(inst):
+		root.set_editable_instance(inst, true)
+
+
+func _on_slot_material_changed(mat: Variant, mi: MeshInstance3D, surf: int) -> void:
+	if not is_instance_valid(mi):
+		return
+	_make_editable(mi)
+	var prop := "surface_material_override/%d" % surf
+	var ur: EditorUndoRedoManager = plugin.get_undo_redo()
+	_self_change = true
+	ur.create_action("Character: material slot", UndoRedo.MERGE_DISABLE, _ch)
+	ur.add_do_property(mi, prop, mat as Material)
+	ur.add_undo_property(mi, prop, mi.get_surface_override_material(surf))
+	ur.commit_action()
+	_self_change = false
+	_last_self_change = Time.get_ticks_msec()
+	_refresh_components()
+	_refresh_details()
+	_preview_timer.start()
+
+
+## Changes a property of the slot material. If the slot still uses the model's
+## original material, an editable copy is created as override first.
+func _on_slot_prop_changed(value: Variant, mi: MeshInstance3D, surf: int, prop: String) -> void:
+	if not is_instance_valid(mi):
+		return
+	var mat := mi.get_surface_override_material(surf)
+	var ur: EditorUndoRedoManager = plugin.get_undo_redo()
+	if mat == null:
+		var orig := mi.mesh.surface_get_material(surf)
+		mat = (orig.duplicate() if orig else StandardMaterial3D.new()) as Material
+		_make_editable(mi)
+		_self_change = true
+		ur.create_action("Character: make material editable", UndoRedo.MERGE_DISABLE, _ch)
+		ur.add_do_property(mi, "surface_material_override/%d" % surf, mat)
+		ur.add_undo_property(mi, "surface_material_override/%d" % surf, null)
+		ur.commit_action()
+	if not mat is BaseMaterial3D:
+		_self_change = false
+		return
+	_self_change = true
+	ur.create_action("Character: material " + prop, UndoRedo.MERGE_ENDS, _ch)
+	ur.add_do_property(mat, prop, value)
+	ur.add_undo_property(mat, prop, mat.get(prop))
+	if prop == "normal_texture":
+		ur.add_do_property(mat, "normal_enabled", value != null)
+		ur.add_undo_property(mat, "normal_enabled", (mat as BaseMaterial3D).normal_enabled)
+	ur.commit_action()
+	_self_change = false
+	_last_self_change = Time.get_ticks_msec()
+	_preview_timer.start()
+
+
+func _edit_slot_in_inspector(mi: MeshInstance3D, surf: int) -> void:
+	var m := mi.get_surface_override_material(surf)
+	if m == null:
+		m = mi.mesh.surface_get_material(surf)
+	if m:
+		EditorInterface.edit_resource(m)
 
 
 func _details_character() -> void:
