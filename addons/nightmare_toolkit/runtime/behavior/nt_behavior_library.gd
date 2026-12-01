@@ -21,7 +21,7 @@ const KIND_COLORS := {
 
 const CONDITIONS := [
 	"está no chão", "está agachado", "está escondido", "está correndo",
-	"estado é", "flag ligada", "variável", "chance %",
+	"estado é", "animação atual é", "flag ligada", "variável", "chance %",
 ]
 const OPERATORS := ["==", "!=", ">", "<", ">=", "<="]
 const STATES := ["qualquer", "IDLE", "WALK", "RUN", "CROUCH", "AIR", "HANG", "CLIMB", "DEAD"]
@@ -46,6 +46,8 @@ const NODES := {
 	"on_unhidden": {"title": "Ao Sair do Esconderijo", "cat": "Eventos", "kind": "event", "outs": [""], "params": []},
 	"on_death": {"title": "Ao Morrer", "cat": "Eventos", "kind": "event", "outs": [""], "params": []},
 	"on_respawn": {"title": "Ao Renascer", "cat": "Eventos", "kind": "event", "outs": [""], "params": []},
+	"on_anim_state": {"title": "Ao Mudar Animação", "cat": "Eventos", "kind": "event", "outs": [""],
+		"params": [["nome", "Estado de animação (vazio = qualquer)", "animstate", ""]]},
 	"on_custom": {"title": "Ao Receber Evento", "cat": "Eventos", "kind": "event", "outs": [""],
 		"params": [["nome", "Nome do evento", "string", "meu_evento"]]},
 
@@ -76,6 +78,14 @@ const NODES := {
 		"params": [["animacao", "Animação", "anim", ""], ["mistura", "Transição (s)", "float", 0.15]]},
 	"set_respawn": {"title": "Salvar Ponto de Renascimento", "cat": "Personagem", "kind": "action", "in": true, "outs": [""],
 		"params": [["salvar_jogo", "Também salvar o jogo (slot)", "int", -1]]},
+	"anim_play_state": {"title": "Tocar Estado de Animação", "cat": "Animação", "kind": "action", "in": true, "outs": [""],
+		"params": [["nome", "Estado (condição Manual)", "animstate", ""]]},
+	"anim_stop_state": {"title": "Parar Estado de Animação", "cat": "Animação", "kind": "action", "in": true, "outs": [""],
+		"params": [["nome", "Estado (condição Manual)", "animstate", ""]]},
+	"socket_attach": {"title": "Colocar Objeto no Socket", "cat": "Animação", "kind": "action", "in": true, "outs": [""],
+		"params": [["socket", "Socket", "socket", ""], ["cena", "Objeto (cena)", "resource:PackedScene", null]]},
+	"socket_detach": {"title": "Tirar Objeto do Socket", "cat": "Animação", "kind": "action", "in": true, "outs": [""],
+		"params": [["socket", "Socket", "socket", ""]]},
 	"kill": {"title": "Matar Personagem", "cat": "Personagem", "kind": "action", "in": true, "outs": [""],
 		"params": [["motivo", "Motivo", "string", "grafo"]]},
 
@@ -129,7 +139,7 @@ const NODES := {
 		"params": [["alvo", "Nó", "string", "Visual"], ["visivel", "Visível", "bool", true]]},
 }
 
-const CATEGORY_ORDER := ["Eventos", "Fluxo", "Personagem", "Câmera", "Efeitos", "Dados", "Avançado", "Organização"]
+const CATEGORY_ORDER := ["Eventos", "Fluxo", "Personagem", "Animação", "Câmera", "Efeitos", "Dados", "Avançado", "Organização"]
 
 ## Explicação curta de cada bloco (aparece na busca e ao passar o mouse).
 const DESCRIPTIONS := {
@@ -146,6 +156,11 @@ const DESCRIPTIONS := {
 	"on_unhidden": "Quando o personagem sai do esconderijo.",
 	"on_death": "Quando o personagem morre.",
 	"on_respawn": "Quando o personagem renasce no checkpoint.",
+	"on_anim_state": "Quando o personagem troca de estado de animação (Editor de Animações).",
+	"anim_play_state": "Liga um estado de animação com condição Manual (ex.: Puxar objeto, Acenar).",
+	"anim_stop_state": "Desliga um estado de animação Manual.",
+	"socket_attach": "Coloca um objeto (lanterna, chapéu...) preso num socket/osso do personagem.",
+	"socket_detach": "Remove o objeto que estiver no socket.",
 	"on_custom": "Quando alguém envia um evento com este nome (bloco Enviar Evento, Gatilho ou Interagível).",
 	"branch": "Escolhe um caminho: Verdadeiro ou Falso, conforme a condição.",
 	"wait": "Espera alguns segundos antes de continuar.",

@@ -59,6 +59,34 @@ No **+** (Adicionar Nó), pesquise **`CharacterSystem`**. Também dá para usar 
 
 Na barra de cima ficam Desfazer/Refazer, Salvar cena e ▶ Testar cena.
 
+### 🎞 Editor de Animações (estados e sockets)
+Abra pelo Configurador: botão **"🎞 Animações e Sockets"** na barra de cima, ou clique no componente **Animações**.
+
+**Estados de Animação:** crie quantos estados quiser. Cada estado tem:
+- **Nome** (ex.: "Puxar objeto", "Virado para o lado", "Acenar");
+- **Animação** a tocar;
+- **Quando tocar**: Parado, Andando, Correndo, Andando em profundidade, Virando de lado, Agachado parado/andando, Pulando (subindo), Caindo, Aterrissando, Pendurado, Subindo a borda, Escondido, Morto, Sempre, ou **Manual** (pelo grafo ou código);
+- **Loop**, **velocidade**, **transição** e **tocar até o fim**.
+
+A **ordem da lista é a preferência**: o primeiro estado cuja condição for verdadeira é o que toca. Por isso, coloque estados especiais (Manual, Morto, Pendurado) no topo e "Parado" no fim.
+
+- **"Criar estados padrão"** monta a lista básica e tenta achar sozinho a animação certa pelo nome (idle, walk, run, jump, fall...).
+- A visualização 3D toca a animação selecionada, com play/pause e linha do tempo.
+- Estados **Manuais** são ligados pelo bloco **"Tocar Estado de Animação"** e desligados por **"Parar Estado de Animação"**. Em código: `personagem.play_anim_state("Puxar objeto")` e `stop_anim_state(...)`.
+- Há também o evento **"Ao Mudar Animação"** e a condição **"animação atual é"** no grafo.
+
+**Sockets (objetos presos em ossos):** na aba **Sockets**:
+1. Clique em **"+ Novo socket"**. O plugin tenta achar a mão direita sozinho.
+2. Escolha o **osso**.
+3. Escolha o **objeto** (.tscn, .glb, .fbx, .obj).
+4. Ajuste a posição, a rotação e o tamanho.
+
+O objeto acompanha a animação no editor e no jogo.
+
+- **No jogo:** use os blocos **"Colocar Objeto no Socket"** e **"Tirar Objeto do Socket"**. Em código: `personagem.attach_to_socket("Mao", cena)` e `detach_from_socket("Mao")`.
+- **Depois de trocar o modelo 3D:** clique em **"Reconectar ao esqueleto"**. No jogo, isso também é feito automaticamente.
+- Sockets precisam de um modelo **com esqueleto** (Skeleton3D).
+
 ---
 
 ## 🎥 CSCamera

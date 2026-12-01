@@ -35,6 +35,7 @@ var _gizmo: EditorNode3DGizmoPlugin
 var _graph_panel: Control
 var _inspector_plugin: EditorInspectorPlugin
 var _char_window: Window
+var _anim_window: Window
 var _scene_tree: Tree
 var _debugger_plugin: EditorDebuggerPlugin
 
@@ -84,6 +85,9 @@ func _exit_tree() -> void:
 	if _char_window:
 		_char_window.queue_free()
 		_char_window = null
+	if _anim_window:
+		_anim_window.queue_free()
+		_anim_window = null
 	if get_tree().node_added.is_connected(_on_node_added):
 		get_tree().node_added.disconnect(_on_node_added)
 
@@ -93,6 +97,16 @@ func _on_behavior_exec(runner_path: String, id: String) -> void:
 
 
 # --- Configurador de Personagem ----------------------------------------------
+
+func open_animation_editor(ch: Object) -> void:
+	if not ch is Node:
+		return
+	if _anim_window == null:
+		_anim_window = preload("res://addons/nightmare_toolkit/editor/cs_animation_editor.gd").new()
+		_anim_window.set("plugin", self)
+		EditorInterface.get_base_control().add_child(_anim_window)
+	_anim_window.call("open", ch)
+
 
 func open_character_editor(ch: Object) -> void:
 	if not ch is Node:

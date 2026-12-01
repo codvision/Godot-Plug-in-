@@ -73,6 +73,7 @@ func _connect_character_signals() -> void:
 	_try_connect("respawned", func(): _fire("on_respawn"))
 	_try_connect("hidden_changed", func(h: bool): _fire("on_hidden" if h else "on_unhidden"))
 	_try_connect("state_changed", func(_old: int, new_state: int): _fire("on_state", {"state": new_state}))
+	_try_connect("anim_state_changed", func(_old: String, new_name: String): _fire("on_anim_state", {"anim": new_name}))
 
 
 func _try_connect(sig: String, cb: Callable) -> void:
@@ -145,6 +146,10 @@ func _fire(type: String, info: Dictionary = {}) -> void:
 		match type:
 			"on_landed":
 				if float(info.get("speed", 0.0)) < float(p.get("queda_min", 0.0)):
+					continue
+			"on_anim_state":
+				var want_anim: String = str(p.get("nome", ""))
+				if want_anim != "" and want_anim != str(info.get("anim", "")):
 					continue
 			"on_state":
 				var want: String = str(p.get("estado", "qualquer"))
@@ -221,6 +226,8 @@ func _check_condition(p: Dictionary) -> bool:
 			return bool(c.get("is_hidden"))
 		"está correndo":
 			return _state_name(int(c.get("state") if c.get("state") != null else -1)) == "RUN"
+		"animação atual é":
+			return c.has_method("get_anim_state_name") and str(c.call("get_anim_state_name")) == str(p.get("valor", ""))
 		"estado é":
 			var st = c.get("state")
 			return st != null and _state_name(int(st)) == str(p.get("valor", "")).strip_edges().to_upper()
@@ -302,6 +309,19 @@ func _do_action(type: String, p: Dictionary) -> void:
 				var slot := int(p.get("salvar_jogo", -1))
 				if slot >= 0:
 					g.save_game(slot)
+		"anim_play_state":
+			if c.has_method("play_anim_state"):
+				c.call("play_anim_state", str(p.get("nome", "")))
+		"anim_stop_state":
+			if c.has_method("stop_anim_state"):
+				c.call("stop_anim_state", str(p.get("nome", "")))
+		"socket_attach":
+			var scene = p.get("cena")
+			if scene is PackedScene and c.has_method("attach_to_socket"):
+				c.call("attach_to_socket", str(p.get("socket", "")), scene)
+		"socket_detach":
+			if c.has_method("detach_from_socket"):
+				c.call("detach_from_socket", str(p.get("socket", "")))
 		"camera_release":
 			get_tree().call_group(NTUtil.GROUP_CAMERA, "release_focus")
 		"camera_shake_toggle":

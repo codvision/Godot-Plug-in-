@@ -308,14 +308,14 @@ func _make_param_row(d: Dictionary, spec: Array) -> Control:
 		cb.button_pressed = bool(value)
 		cb.toggled.connect(_on_param_changed.bind(d, key))
 		w = cb
-	elif type == "enum" or type == "action" or (type == "anim" and not _animation_list().is_empty()):
+	elif type == "enum" or type == "action" or (type in ["anim", "animstate", "socket"] and not _list_for(type).is_empty()):
 		var opts: Array
 		if type == "enum":
 			opts = (spec[4] as Array).duplicate()
 		elif type == "action":
 			opts = _project_actions()
 		else:
-			opts = _animation_list()
+			opts = _list_for(type)
 		if not opts.has(str(value)):
 			opts.append(str(value))
 		var ob := OptionButton.new()
@@ -368,13 +368,58 @@ func _project_actions() -> Array:
 	return out
 
 
-## Animações do personagem dono deste grafo (para o bloco Tocar Animação).
-func _animation_list() -> Array:
+func _list_for(type: String) -> Array:
+	match type:
+		"anim":
+			return _animation_list()
+		"animstate":
+			return _anim_state_list()
+		"socket":
+			return _socket_list()
+	return []
+
+
+func _owner_character() -> Node:
 	if _runner == null or not is_instance_valid(_runner):
-		return []
+		return null
 	var ch = _runner.get("character")
 	if not ch is Node:
 		ch = _runner.get_parent()
+	return ch as Node
+
+
+## Nomes dos estados de animação do personagem (Editor de Animações).
+func _anim_state_list() -> Array:
+	var ch := _owner_character()
+	if ch == null:
+		return []
+	var states = ch.get("animation_states")
+	if not states is Array or (states as Array).is_empty():
+		return []
+	var out: Array = [""]
+	for st in states:
+		if st is CSAnimState:
+			out.append((st as CSAnimState).state_name)
+	return out
+
+
+## Nomes dos sockets do personagem.
+func _socket_list() -> Array:
+	var ch := _owner_character()
+	if ch == null:
+		return []
+	var c := ch.get_node_or_null(^"Sockets")
+	if c == null or c.get_child_count() == 0:
+		return []
+	var out: Array = [""]
+	for s in c.get_children():
+		out.append(String(s.name))
+	return out
+
+
+## Animações do personagem dono deste grafo (para o bloco Tocar Animação).
+func _animation_list() -> Array:
+	var ch := _owner_character()
 	if ch == null:
 		return []
 	var ap = ch.get("animation_player")

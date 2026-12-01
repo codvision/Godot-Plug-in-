@@ -173,6 +173,7 @@ func _init() -> void:
 	bar.add_child(VSeparator.new())
 	_bar_btn(bar, "↻ Atualizar", refresh_all, "Relê o personagem da cena")
 	_bar_btn(bar, "Ver no Inspetor", _show_in_inspector, "Mostra todas as propriedades no Inspetor do Godot")
+	_bar_btn(bar, "🎞 Animações e Sockets", _open_anim_editor, "Abre o Editor de Animações: estados de animação e sockets nos ossos")
 	_status = Label.new()
 	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -321,6 +322,17 @@ func _save_scene() -> void:
 func _play_scene() -> void:
 	EditorInterface.save_scene()
 	EditorInterface.play_current_scene()
+
+
+func _open_sockets() -> void:
+	_open_anim_editor()
+	if plugin and plugin.get("_anim_window"):
+		plugin.get("_anim_window").call("open_sockets", _ch)
+
+
+func _open_anim_editor() -> void:
+	if _valid() and plugin and plugin.has_method("open_animation_editor"):
+		plugin.call("open_animation_editor", _ch)
 
 
 func _show_in_inspector() -> void:
@@ -592,6 +604,7 @@ const HELP_TEXTS := {
 	"anim": "Guarda as animações. Escolha qual animação toca em cada situação.",
 	"camera": "A câmera que segue o personagem.",
 	"behavior": "A lógica em blocos. Edite na aba Comportamento, no centro.",
+	"sockets": "Pontos presos aos ossos para segurar objetos.",
 	"other": "Propriedades deste nó.",
 }
 
@@ -625,6 +638,12 @@ func _refresh_details() -> void:
 			_details_camera(n)
 		"behavior":
 			_details_behavior(n)
+		"sockets":
+			_hint("Sockets prendem objetos a ossos do esqueleto. Edite no Editor de Animações, aba Sockets.")
+			var b := Button.new()
+			b.text = "🎞 Abrir Sockets"
+			b.pressed.connect(_open_sockets)
+			_details.add_child(b)
 		_:
 			_details_generic(n)
 
@@ -642,6 +661,8 @@ func _component_kind(n: Node) -> String:
 		return "camera"
 	if n is NTBehaviorRunner:
 		return "behavior"
+	if n is BoneAttachment3D or (n.get_parent() == _ch and String(n.name) == "Sockets"):
+		return "sockets"
 	if n is Node3D and (n.scene_file_path != "" or n is MeshInstance3D):
 		return "model"
 	return "other"
@@ -896,6 +917,22 @@ func _details_animation(ap: AnimationPlayer) -> void:
 		use.text = "Usar este AnimationPlayer no personagem"
 		use.pressed.connect(_set_prop.bind(_ch, "animation_player", ap))
 		_details.add_child(use)
+	var open_b := Button.new()
+	open_b.text = "🎞 Abrir Editor de Animações (estados e sockets)"
+	open_b.custom_minimum_size.y = 34
+	open_b.pressed.connect(_open_anim_editor)
+	_details.add_child(open_b)
+	var states = _ch.get("animation_states")
+	if states is Array and not (states as Array).is_empty():
+		_section(_details, "Estados de Animação")
+		for st in states:
+			if st is CSAnimState:
+				var s := st as CSAnimState
+				_hint("• %s → %s  (%s)" % [s.state_name, s.animation if s.animation != &"" else "sem animação", CSAnimState.condition_label(s.condition)])
+		_section(_details, "Reprodução")
+		_add_number(ap, "speed_scale", "Velocidade das animações", 0.0, 5.0, 0.05)
+		return
+	_hint("Mapeamento simples (abaixo) ou, para estados ilimitados com regras próprias, use o Editor de Animações.")
 	_section(_details, "Animação de cada situação")
 	if anims.is_empty():
 		_hint("Ainda não há animações. Clique em \"Selecionar no editor\" e crie no painel Animação do Godot.")
