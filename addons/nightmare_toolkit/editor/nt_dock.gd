@@ -5,7 +5,6 @@ extends ScrollContainer
 
 const RT := "res://addons/nightmare_toolkit/runtime/"
 const SCRIPTS := {
-	"player": RT + "player/nt_player.gd",
 	"camera": RT + "camera/nt_camera.gd",
 	"enemy": RT + "enemy/nt_enemy.gd",
 	"behavior": RT + "behavior/nt_behavior_runner.gd",
@@ -330,9 +329,9 @@ func _collect_rids(n: Node, out: Array[RID]) -> void:
 
 func _align_depth() -> void:
 	var root := EditorInterface.get_edited_scene_root()
-	var player := _find_first(root, func(n): return n is NTPlayer) as Node3D
+	var player := _find_first(root, func(n): return n is CharacterSystem) as Node3D
 	if player == null:
-		_set_status("Nenhum NTPlayer na cena.")
+		_set_status("Nenhum CharacterSystem na cena.")
 		return
 	var ur: EditorUndoRedoManager = plugin.get_undo_redo()
 	ur.create_action("Nightmare: alinhar profundidade")
@@ -365,7 +364,7 @@ func validate_scene() -> void:
 	if not InputMap.has_action("nt_jump") and not ProjectSettings.has_setting("input/nt_jump"):
 		_add(Level.ERROR, "Ações de input nt_* ausentes. Use 'Reinstalar ações de input'.", null)
 
-	var players := all.filter(func(n): return n is NTPlayer)
+	var players := all.filter(func(n): return n is CharacterSystem)
 	var cams := all.filter(func(n): return n is CSCamera)
 	var enemies := all.filter(func(n): return n is NTEnemy)
 	var has_nav := all.any(func(n): return n is NavigationRegion3D)

@@ -322,7 +322,7 @@ func _update_reactions(delta: float) -> void:
 		elif target.has_method("is_crouching") and bool(target.call("is_crouching")):
 			want_dist = crouch_distance
 		var st = target.get("state")
-		if st != null and int(st) == NTPlayer.State.RUN:
+		if st != null and int(st) == CharacterSystem.State.RUN:
 			want_fov = run_fov_boost
 	var k := _damp(reaction_speed, delta)
 	_dist_mult = lerpf(_dist_mult, want_dist, k)

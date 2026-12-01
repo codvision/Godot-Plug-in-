@@ -432,5 +432,5 @@ func _show_message(text: String, duration: float) -> void:
 
 
 func _state_name(s: int) -> String:
-	var keys := NTPlayer.State.keys()
+	var keys := CharacterSystem.State.keys()
 	return keys[s] if s >= 0 and s < keys.size() else ""

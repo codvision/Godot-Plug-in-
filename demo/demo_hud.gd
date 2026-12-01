@@ -18,7 +18,7 @@ func _process(_delta: float) -> void:
 	var st := "—"
 	var hidden := false
 	if p:
-		st = NTPlayer.State.keys()[p.state]
+		st = CharacterSystem.State.keys()[p.state]
 		hidden = p.is_hidden
 	_label.text = "Estado: %s   Escondido: %s\n" % [st, "SIM" if hidden else "não"] \
 		+ "A/D andar · W/S profundidade · Shift correr · Ctrl agachar · Espaço pular/subir borda"

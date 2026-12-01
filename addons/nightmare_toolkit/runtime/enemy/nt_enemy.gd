@@ -171,7 +171,7 @@ func _check_sight() -> bool:
 	var game = NTUtil.game(self)
 	if game and game.is_player_dying():
 		return false
-	if _player.get("state") == NTPlayer.State.DEAD:
+	if _player.get("state") == CharacterSystem.State.DEAD:
 		return false
 	if bool(_player.get("is_hidden")):
 		if not (sees_hiding_when_chasing and state == State.CHASE and _unseen_time < 0.3):
@@ -199,7 +199,7 @@ func _update_suspicion(delta: float) -> void:
 		last_known_position = _player.global_position
 		var dist := global_position.distance_to(_player.global_position)
 		var closeness: float = clamp(1.0 - dist / max(sight_range, 0.01), 0.2, 1.0)
-		var running: bool = _player.get("state") == NTPlayer.State.RUN
+		var running: bool = _player.get("state") == CharacterSystem.State.RUN
 		suspicion += delta / max(detection_time, 0.01) * closeness * (1.5 if running else 1.0)
 	else:
 		_unseen_time += delta
