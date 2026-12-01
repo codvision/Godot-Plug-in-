@@ -72,6 +72,7 @@ Top bar: Undo/Redo, Save Scene, ▶ Play Scene, 🎞 Animations & Sockets.
   - shows bone compatibility (`65/65 ✔`);
   - options: in place, rotations only, keep hips height, auto-create states;
   - saves to `<name>_animations.res`.
+- **🔧 Fix Animation Tracks:** if you see `couldn't resolve track` warnings (for example after swapping or renaming the model), this rebinds every animation to the current skeleton and removes tracks of bones the skeleton doesn't have. It also runs automatically when you swap the model or click *Reconnect to Skeleton*.
 - **Sockets:** attach objects to bones.
   1. Click **+ New Socket**.
   2. Pick the bone.

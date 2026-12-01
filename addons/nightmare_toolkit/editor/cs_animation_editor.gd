@@ -6,6 +6,7 @@ extends Window
 ## Center: 3D viewport playing the selected animation.
 
 const Builder := preload("res://addons/nightmare_toolkit/editor/nt_character_builder.gd")
+const AnimTools := preload("res://addons/nightmare_toolkit/editor/cs_anim_tools.gd")
 const SOCKETS := "Sockets"
 
 var plugin  # EditorPlugin
@@ -123,6 +124,11 @@ func _build_states_tab() -> Control:
 	imp.custom_minimum_size.y = 34
 	imp.pressed.connect(_open_import)
 	box.add_child(imp)
+	var fix_tracks := Button.new()
+	fix_tracks.text = "🔧 Fix Animation Tracks"
+	fix_tracks.tooltip_text = "Rebinds every animation to the current skeleton and removes tracks of missing bones.\nUse it when you see \"couldn't resolve track\" warnings or after swapping the model."
+	fix_tracks.pressed.connect(_fix_tracks)
+	box.add_child(fix_tracks)
 	var info := Label.new()
 	info.text = "The first state (top to bottom) whose condition is true is the one that plays."
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -369,6 +375,21 @@ func _remove_state() -> void:
 	_sel_state = mini(_sel_state, arr.size() - 1)
 	_commit_states(arr, "remover estado")
 	refresh_all()
+
+
+func _fix_tracks() -> void:
+	if not _valid():
+		return
+	var ap := _anim_player()
+	var skel := _skeleton()
+	if ap == null or skel == null:
+		_status.text = "Needs an AnimationPlayer and a model with a skeleton."
+		return
+	var r: Dictionary = AnimTools.rebind(ap, skel)
+	if EditorInterface.has_method("mark_scene_as_unsaved"):
+		EditorInterface.call("mark_scene_as_unsaved")
+	refresh_all()
+	_status.text = AnimTools.summary(r)
 
 
 func _open_import() -> void:
@@ -637,7 +658,9 @@ func _relink_all_sockets() -> void:
 	_self_change = false
 	_last_self_change = Time.get_ticks_msec()
 	refresh_all()
-	_status.text = "Sockets reconnected to skeleton %s." % skel.name
+	var ap := _anim_player()
+	var r: Dictionary = AnimTools.rebind(ap, skel) if ap else {"fixed": 0, "removed": 0, "animations": 0, "skipped_libs": 0}
+	_status.text = "Sockets reconnected to skeleton %s. %s" % [skel.name, AnimTools.summary(r)]
 
 
 func _remove_socket() -> void:

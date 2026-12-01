@@ -5,6 +5,7 @@ extends Window
 ## Right: details. Every change goes straight to the node (undoable).
 
 const Builder := preload("res://addons/nightmare_toolkit/editor/nt_character_builder.gd")
+const AnimTools := preload("res://addons/nightmare_toolkit/editor/cs_anim_tools.gd")
 const GraphEditorScript := preload("res://addons/nightmare_toolkit/editor/nt_graph_editor.gd")
 
 const STATES := ["IDLE", "WALK", "RUN", "CROUCH", "AIR", "HANG", "CLIMB", "DEAD"]
@@ -571,6 +572,14 @@ func _set_model(path: String) -> void:
 	_last_self_change = Time.get_ticks_msec()
 	refresh_all()
 	_status.text = "Model swapped%s. Adjust size and direction in \"Model Adjustment\"." % (" (animations connected)" if ap else "")
+	# Animations imported earlier point to the old model: rebind them to the new skeleton.
+	var skel := AnimTools.find_skeleton(model)
+	if skel:
+		for c in _ch.get_children():
+			if c is AnimationPlayer:
+				var r: Dictionary = AnimTools.rebind(c as AnimationPlayer, skel)
+				if r.fixed > 0 or r.removed > 0:
+					_status.text += " " + AnimTools.summary(r)
 
 
 func _find_animation_player(n: Node) -> AnimationPlayer:
