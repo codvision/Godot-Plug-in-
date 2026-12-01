@@ -28,17 +28,17 @@ const CONDITIONS := {
 
 ## Palavras usadas para sugerir automaticamente a animação de cada condição.
 const NAME_HINTS := {
-	"dead": ["death", "die", "dead", "morte", "morr"],
+	"dead": ["death", "dying", "die", "dead", "morte", "morr"],
 	"hang": ["hang", "pendur", "ledge"],
 	"climb": ["climb", "escal", "subir", "mantle"],
 	"land": ["land", "aterr"],
 	"jump_up": ["jump", "pul"],
 	"fall": ["fall", "cai", "air"],
 	"hidden": ["hide", "escond"],
-	"crouch_walk": ["crouch_walk", "crouchwalk", "sneak", "agachado_and", "esgueir"],
+	"crouch_walk": ["crouchwalk", "crouchedwalk", "sneak", "agachadoand", "esgueir"],
 	"crouch_idle": ["crouch", "agach"],
 	"turn": ["turn", "vira"],
-	"depth": ["walk_back", "walk_forward", "strafe"],
+	"depth": ["walkback", "walkforward", "strafe"],
 	"run": ["run", "corr", "sprint"],
 	"walk": ["walk", "andar", "andando"],
 	"idle": ["idle", "parad", "stand"],
@@ -71,10 +71,23 @@ static func create(p_name: String, p_condition: String, p_animation: StringName 
 
 
 ## Escolhe a animação mais provável para uma condição, pelo nome.
+## Entre as que combinam, prefere o nome mais curto ("Idle" ganha de "Falling Idle").
 static func guess_animation(cond: String, anims: PackedStringArray) -> StringName:
 	var hints: Array = NAME_HINTS.get(cond, [])
 	for h in hints:
+		var best := ""
 		for a in anims:
-			if String(a).to_lower().contains(h):
-				return StringName(a)
+			var simple := _simplify(String(a).get_file())
+			if simple.contains(h) and (best == "" or simple.length() < _simplify(best.get_file()).length()):
+				best = String(a)
+		if best != "":
+			return StringName(best)
 	return &""
+
+
+static func _simplify(s: String) -> String:
+	var out := ""
+	for c in s.to_lower():
+		if (c >= "a" and c <= "z") or (c >= "0" and c <= "9"):
+			out += c
+	return out

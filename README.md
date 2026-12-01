@@ -75,6 +75,22 @@ A **ordem da lista é a preferência**: o primeiro estado cuja condição for ve
 - Estados **Manuais** são ligados pelo bloco **"Tocar Estado de Animação"** e desligados por **"Parar Estado de Animação"**. Em código: `personagem.play_anim_state("Puxar objeto")` e `stop_anim_state(...)`.
 - Há também o evento **"Ao Mudar Animação"** e a condição **"animação atual é"** no grafo.
 
+**📥 Importar Animações (Mixamo e outros arquivos):** use quando as animações estão em arquivos separados, cada uma com o **próprio esqueleto** (ex.: Mixamo baixado como FBX *Without Skin*). No Editor de Animações, aba Estados, clique em **"📥 Importar Animações"**:
+1. A janela pergunta **a quem pertencem as animações** e mostra o personagem e o esqueleto que vão recebê-las.
+2. Adicione **arquivos** ou uma **pasta inteira**. Também dá para incluir as animações que vieram no próprio modelo.
+3. A coluna **"Ossos compatíveis"** mostra quantos ossos batem (ex.: `65/65 ✔`). Nomes como `mixamorig:Hips`, `mixamorig_Hips` e `Hips` são reconhecidos como o mesmo osso.
+4. Renomeie, marque o loop e clique em **Importar e vincular**.
+
+O que a importação faz:
+- Os caminhos dos ossos são **religados ao esqueleto do personagem**.
+- As animações vão para um AnimationPlayer próprio do personagem (`Animacoes`) e ficam salvas em `<nome>_animacoes.res`, ao lado da cena.
+- Opções:
+  - **No lugar:** o quadril não anda sozinho.
+  - **Só rotações:** bom para animações de outro personagem.
+  - **Manter sobe/desce do quadril.**
+  - **Criar estados automaticamente:** acha "Idle", "Walking", "Running", "Jump"... pelo nome.
+- Reimportar com o mesmo nome **substitui** a animação.
+
 **Sockets (objetos presos em ossos):** na aba **Sockets**:
 1. Clique em **"+ Novo socket"**. O plugin tenta achar a mão direita sozinho.
 2. Escolha o **osso**.

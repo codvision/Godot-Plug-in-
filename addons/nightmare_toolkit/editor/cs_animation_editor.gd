@@ -35,6 +35,7 @@ var _anim_label: Label
 var _setting_slider := false
 
 var _object_dialog: EditorFileDialog
+var _import_dialog: Window
 var _refresh_timer: Timer
 var _self_change := false
 var _last_self_change := 0
@@ -116,6 +117,12 @@ func _init() -> void:
 func _build_states_tab() -> Control:
 	var box := VBoxContainer.new()
 	box.name = "Estados"
+	var imp := Button.new()
+	imp.text = "📥 Importar Animações (Mixamo / outros arquivos)..."
+	imp.tooltip_text = "Vincula animações de outros arquivos (ex.: Mixamo sem malha) ao esqueleto deste personagem."
+	imp.custom_minimum_size.y = 34
+	imp.pressed.connect(_open_import)
+	box.add_child(imp)
 	var info := Label.new()
 	info.text = "O primeiro estado (de cima para baixo) cuja condição for verdadeira é o que toca."
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -364,6 +371,33 @@ func _remove_state() -> void:
 	refresh_all()
 
 
+func _open_import() -> void:
+	if not _valid():
+		return
+	if _import_dialog == null:
+		_import_dialog = preload("res://addons/nightmare_toolkit/editor/cs_anim_import_dialog.gd").new()
+		_import_dialog.set("plugin", plugin)
+		add_child(_import_dialog)
+		_import_dialog.connect("imported", _on_animations_imported)
+	_import_dialog.call("open", _ch)
+
+
+func _on_animations_imported(names: PackedStringArray, auto_states: bool) -> void:
+	refresh_all()
+	var filled := 0
+	if auto_states:
+		var anims := _anim_names()
+		for st in _states():
+			if st.animation == &"" or not anims.has(String(st.animation)):
+				var g := CSAnimState.guess_animation(st.condition, anims)
+				if g != &"":
+					_set_res(st, "animation", g, false)
+					filled += 1
+		_create_default_states()
+	refresh_all()
+	_status.text = "%d animações vinculadas ao esqueleto%s." % [names.size(), (" · %d estados preenchidos" % filled) if filled > 0 else ""]
+
+
 func _create_default_states() -> void:
 	var arr := _states()
 	var existing := {}
@@ -412,7 +446,7 @@ func _state_details(st: CSAnimState) -> void:
 	ob.item_selected.connect(_on_state_anim_selected.bind(st, ob))
 	row.add_child(ob)
 	if anims.is_empty():
-		_hint("O personagem não tem animações. Troque o modelo 3D por um com animações (Configurador → Trocar Modelo 3D).")
+		_hint("O personagem não tem animações. Use \"📥 Importar Animações\" (à esquerda) para vincular animações do Mixamo ou de outros arquivos.")
 
 	var crow := _row("Quando tocar")
 	var cob := OptionButton.new()
