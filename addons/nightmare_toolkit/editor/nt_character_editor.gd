@@ -46,10 +46,17 @@ const FIELDS := [
 		["crouch_height_scale", "Crouch height", 0.2, 1.0, 0.05],
 		["crouch_is_toggle", "Press once to crouch (toggle)"],
 	]],
-	["Ledges", [
+	["Ledge Grab & Climb", [
+		["ledge_detection", "Detect ledges on", ["Climbable zones + any wall", "Only Climbable zones", "Any wall (raycast)"]],
 		["ledge_max_height", "Max reach height", 0.5, 4.0, 0.05],
-		["hang_offset", "Hand height (hang)", 0.3, 3.0, 0.05],
+		["hand_reach_above", "Reach above the hands", 0.0, 1.5, 0.05],
+		["ledge_reach", "Reach toward the wall", 0.1, 2.0, 0.05],
+		["hang_offset", "Feet-to-ledge (hang)", 0.3, 3.0, 0.05],
+		["hang_wall_gap", "Gap to the wall (hang)", 0.0, 0.5, 0.01],
+		["match_climb_animation", "Climb duration = climb animation"],
 		["climb_time", "Climb time (s)", 0.1, 3.0, 0.05],
+		["can_shimmy", "Can shimmy along ledges"],
+		["shimmy_speed", "Shimmy speed", 0.1, 5.0, 0.05],
 	]],
 	["Noise (radius in meters)", [
 		["walk_noise_radius", "Walking", 0.0, 30.0, 0.5],
@@ -97,9 +104,12 @@ const TIPS := {
 	"lethal_fall_speed": "Fall speed that kills. 0 disables fall death.",
 	"crouch_height_scale": "Fraction of normal height while crouching (0.6 = 60%).",
 	"ledge_max_height": "How high above the feet the character can grab.",
-	"hang_offset": "Distance between feet and ledge while hanging.",
 	"can_pull": "Hold the grab button (E) with an object in front and walk backwards to pull it.",
 	"push_rigid_bodies": "RigidBody3D objects you walk into get pushed.",
+	"ledge_detection": "Climbable zones = CSClimbable collisions you place on level objects. Any wall = automatic raycast on every wall edge.",
+	"hand_reach_above": "With hand sockets, the ledge can be grabbed if it is up to this much above the hands.",
+	"match_climb_animation": "On: the climb lasts exactly as long as the climbing animation.",
+	"hang_offset": "Distance between the feet and the ledge while hanging.",
 	"use_builtin_input": "On: keyboard/gamepad move the character automatically. Off: only the Behavior Graph moves it (Add Movement Input, Jump, Set Running...).",
 	"camera_relative": "On: 'right' is the camera's right. Off: world X axis (better for side-view cameras).",
 	"shake_enabled": "Off: this camera never shakes (scares, enemies, triggers).",
@@ -978,14 +988,133 @@ func _edit_slot_in_inspector(mi: MeshInstance3D, surf: int) -> void:
 		EditorInterface.edit_resource(m)
 
 
+func _add_enum(obj: Object, prop: String, label: String, options: Array) -> void:
+	if not (prop in obj):
+		return
+	var row := _row(label, TIPS.get(prop, ""))
+	var ob := OptionButton.new()
+	ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for o in options:
+		ob.add_item(str(o))
+	ob.select(clampi(int(obj.get(prop)), 0, options.size() - 1))
+	ob.item_selected.connect(_on_enum_selected.bind(obj, prop))
+	row.add_child(ob)
+
+
+func _on_enum_selected(idx: int, obj: Object, prop: String) -> void:
+	_set_prop(obj, prop, idx)
+
+
+## Hand sockets + hand IK settings used to grab ledges.
+func _climb_hands_details() -> void:
+	var sub_l := Label.new()
+	sub_l.text = "Hands (sockets + IK)"
+	sub_l.modulate = Color(0.85, 0.85, 1.0)
+	_details.add_child(sub_l)
+	var sockets: Array = [""]
+	var c := _ch.get_node_or_null(^"Sockets")
+	if c:
+		for sck in c.get_children():
+			sockets.append(String(sck.name))
+	for pair in [["left_hand_socket", "Left hand socket"], ["right_hand_socket", "Right hand socket"]]:
+		var row := _row(pair[1], "Socket on the hand bone used to detect the ledge and to place the hand (IK).")
+		var cur := str(_ch.get(pair[0]))
+		var opts := sockets.duplicate()
+		if not opts.has(cur):
+			opts.append(cur)
+		var ob := OptionButton.new()
+		ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		for o in opts:
+			ob.add_item(str(o) if str(o) != "" else "(none)")
+		ob.select(opts.find(cur))
+		ob.item_selected.connect(_on_hand_socket_selected.bind(pair[0], opts))
+		row.add_child(ob)
+	var auto := Button.new()
+	auto.text = "✋ Create Hand Sockets Automatically"
+	auto.tooltip_text = "Finds the left/right hand bones of the skeleton and creates the LeftHand / RightHand sockets."
+	auto.pressed.connect(_create_hand_sockets)
+	_details.add_child(auto)
+	_add_bool(_ch, "hand_ik_enabled", "Place hands with IK")
+	_add_number(_ch, "hand_spacing", "Hand spacing", 0.05, 2.0, 0.01)
+	_add_number(_ch, "hand_offset_up", "Hand offset up", -0.5, 0.5, 0.01)
+	_add_number(_ch, "hand_offset_out", "Hand offset from wall", -0.5, 0.5, 0.01)
+	_add_number(_ch, "arm_chain_length", "Arm bones in IK chain", 1.0, 4.0, 1.0)
+	_add_number(_ch, "hand_ik_blend_time", "Hand IK blend (s)", 0.0, 1.0, 0.01)
+
+
+func _on_hand_socket_selected(idx: int, prop: String, opts: Array) -> void:
+	_set_prop(_ch, prop, str(opts[idx]))
+
+
+## Creates LeftHand/RightHand sockets on the hand bones and selects them.
+func _create_hand_sockets() -> void:
+	var skel := AnimTools.find_skeleton(_ch.get("visual_root") as Node)
+	if skel == null:
+		_status.text = "The model has no skeleton. Swap the 3D model for one with bones first."
+		return
+	var bones := {"LeftHand": "", "RightHand": ""}
+	for i in skel.get_bone_count():
+		var nb := AnimTools.norm_bone(skel.get_bone_name(i))
+		if bones.LeftHand == "" and (nb == "lefthand" or nb == "handl" or nb == "lhand" or nb == "handleft"):
+			bones.LeftHand = skel.get_bone_name(i)
+		if bones.RightHand == "" and (nb == "righthand" or nb == "handr" or nb == "rhand" or nb == "handright"):
+			bones.RightHand = skel.get_bone_name(i)
+	if bones.LeftHand == "" or bones.RightHand == "":
+		_status.text = "Could not find the hand bones automatically. Create the sockets in Animation Editor → Sockets."
+		return
+	var root := EditorInterface.get_edited_scene_root()
+	var container := _ch.get_node_or_null(^"Sockets")
+	var ur: EditorUndoRedoManager = plugin.get_undo_redo()
+	_self_change = true
+	ur.create_action("Character: create hand sockets", UndoRedo.MERGE_DISABLE, _ch)
+	if container == null:
+		container = Node3D.new()
+		container.name = "Sockets"
+		ur.add_do_method(_ch, "add_child", container, true)
+		ur.add_do_method(self, "_own", container, root)
+		ur.add_do_reference(container)
+		ur.add_undo_method(_ch, "remove_child", container)
+	for socket_name in bones:
+		if container.has_node(NodePath(socket_name)):
+			continue
+		var ba := BoneAttachment3D.new()
+		ba.name = socket_name
+		ur.add_do_method(container, "add_child", ba, true)
+		ur.add_do_method(self, "_own", ba, root)
+		ur.add_do_method(self, "_link_hand_socket", ba, skel, bones[socket_name])
+		ur.add_do_reference(ba)
+		ur.add_undo_method(container, "remove_child", ba)
+	ur.add_do_property(_ch, "left_hand_socket", "LeftHand")
+	ur.add_undo_property(_ch, "left_hand_socket", _ch.get("left_hand_socket"))
+	ur.add_do_property(_ch, "right_hand_socket", "RightHand")
+	ur.add_undo_property(_ch, "right_hand_socket", _ch.get("right_hand_socket"))
+	ur.commit_action()
+	_self_change = false
+	_last_self_change = Time.get_ticks_msec()
+	refresh_all()
+	_status.text = "Hand sockets ready: LeftHand → %s, RightHand → %s." % [bones.LeftHand, bones.RightHand]
+
+
+func _link_hand_socket(ba: BoneAttachment3D, skel: Skeleton3D, bone: String) -> void:
+	if not ba.is_inside_tree() or not is_instance_valid(skel):
+		return
+	ba.use_external_skeleton = true
+	ba.external_skeleton = ba.get_path_to(skel)
+	ba.bone_name = bone
+
+
 func _details_character() -> void:
 	for group in FIELDS:
 		_section(_details, group[0])
 		for f in group[1]:
 			if f.size() == 2:
 				_add_bool(_ch, f[0], f[1])
+			elif f.size() == 3:
+				_add_enum(_ch, f[0], f[1], f[2])
 			else:
 				_add_number(_ch, f[0], f[1], f[2], f[3], f[4])
+		if group[0] == "Ledge Grab & Climb":
+			_climb_hands_details()
 	_section(_details, "Sounds")
 	for f in SOUND_FIELDS:
 		_add_resource(_ch, f[0], f[1], "AudioStream")

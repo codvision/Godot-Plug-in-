@@ -11,6 +11,8 @@ const CONDITIONS := {
 	"manual": "Manual (from graph or code)",
 	"variable": "Graph Variable is true (animation logic)",
 	"dead": "Dead",
+	"shimmy_left": "Shimmying left on ledge",
+	"shimmy_right": "Shimmying right on ledge",
 	"hang": "Hanging on ledge",
 	"climb": "Climbing ledge",
 	"land": "Landing",
@@ -33,8 +35,10 @@ const CONDITIONS := {
 ## Words used to auto-suggest the animation for each condition.
 const NAME_HINTS := {
 	"dead": ["death", "dying", "die", "dead", "morte", "morr"],
-	"hang": ["hang", "pendur", "ledge"],
-	"climb": ["climb", "escal", "subir", "mantle"],
+	"shimmy_left": ["leftshimmy", "shimmyleft", "shimmyl"],
+	"shimmy_right": ["rightshimmy", "shimmyright", "shimmyr", "shimmy"],
+	"hang": ["hangingidle", "hangidle", "hang", "pendur", "ledge"],
+	"climb": ["climbup", "tocrouch", "climbing", "climb", "escal", "subir", "mantle"],
 	"land": ["land", "aterr"],
 	"jump_up": ["jump", "pul"],
 	"fall": ["fall", "cai", "air"],

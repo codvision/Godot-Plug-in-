@@ -426,7 +426,7 @@ func _create_default_states() -> void:
 		existing[st.condition] = true
 	var anims := _anim_names()
 	var defaults := [
-		["Dead", "dead", false], ["Hanging", "hang", true], ["Climbing Ledge", "climb", false],
+		["Dead", "dead", false], ["Shimmy Left", "shimmy_left", true], ["Shimmy Right", "shimmy_right", true], ["Hanging", "hang", true], ["Climbing Ledge", "climb", false],
 		["Landing", "land", false], ["Jumping", "jump_up", false], ["Falling", "fall", true],
 		["Pulling", "pull", true], ["Pushing", "push", true], ["Grabbing", "grab", true],
 		["Crouch Walk", "crouch_walk", true], ["Crouch Idle", "crouch_idle", true],

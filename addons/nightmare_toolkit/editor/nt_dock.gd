@@ -9,6 +9,7 @@ const SCRIPTS := {
 	"enemy": RT + "enemy/nt_enemy.gd",
 	"behavior": RT + "behavior/nt_behavior_runner.gd",
 	"personagem": RT + "player/nt_personagem.gd",
+	"climbable": RT + "world/cs_climbable.gd",
 }
 
 const Builder := preload("res://addons/nightmare_toolkit/editor/nt_character_builder.gd")
@@ -34,6 +35,7 @@ func _init() -> void:
 	_btn(grid, "Character System", _create_personagem)
 	_btn(grid, "Enemy + Patrol", _create_enemy)
 	_btn(grid, "Camera (CSCamera)", _create_camera)
+	_btn(grid, "Climbable Ledge", _create_climbable)
 
 	_header(box, "Character Template")
 	_btn(box, "New Character Template...", _ask_mold_path)
@@ -128,6 +130,20 @@ func _create_personagem() -> void:
 	var p := _scripted(CharacterBody3D.new(), "personagem", "CharacterSystem")
 	_commit([p], "Create configurable character")
 	_set_status("Character created! Double-click it in the Scene dock to open the Configurator.")
+
+
+## Interactive climb collision: place it on the ledge (box top = ledge height).
+func _create_climbable() -> void:
+	var a := _scripted(Area3D.new(), "climbable", "ClimbableLedge") as Area3D
+	var cs := CollisionShape3D.new()
+	cs.name = "CollisionShape3D"
+	var box := BoxShape3D.new()
+	box.size = Vector3(2.0, 0.6, 1.0)
+	cs.shape = box
+	cs.position.y = -0.3  # the top of the box is at the node position
+	a.add_child(cs)
+	_commit([a], "Create climbable ledge")
+	_set_status("Climbable ledge created. Move it so the TOP of the box sits on the ledge edge (the yellow line).")
 
 
 func _create_camera() -> void:
@@ -394,6 +410,18 @@ func validate_scene() -> void:
 			_add(Level.WARN, "Enemy uses navigation but there is no NavigationRegion3D (it will walk in straight lines).", e)
 		if e.get("start_state") == NTEnemy.State.PATROL and e.get("patrol_path") == null:
 			_add(Level.WARN, "Enemy in PATROL without patrol_path: it will stand still.", e)
+
+	for n in all:
+		if n is CSClimbable:
+			var has_box := false
+			for c in n.get_children():
+				if c is CollisionShape3D and (c as CollisionShape3D).shape is BoxShape3D:
+					has_box = true
+			if not has_box:
+				_add(Level.ERROR, "CSClimbable needs a CollisionShape3D with a BoxShape3D (its top edge is the ledge).", n)
+			for p in players:
+				if (n as Area3D).collision_mask & (p as CollisionObject3D).collision_layer == 0:
+					_add(Level.ERROR, "CSClimbable collision mask doesn't include the character layer: it won't detect it.", n)
 
 	if _report.item_count == 0:
 		_add(Level.OK, "All good! No problems found.", null)

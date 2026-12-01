@@ -46,6 +46,27 @@ Everything else in the plugin supports these three: visual scripting (Behavior G
 - Footstep/jump/land/death sounds.
 - **Ability toggles:** run, jump, crouch, ledges, noise.
 
+### 🧗 Ledge Grab & Climb
+A socket-based ledge system with smart detection, hand placement and climbing.
+
+1. **Hand sockets:** Configurator → Character → *Ledge Grab & Climb* → **✋ Create Hand Sockets Automatically**. This creates `LeftHand` / `RightHand` on the hand bones. You can also make them by hand in Animation Editor → Sockets and pick them in the dropdowns.
+2. **Interactive collision:** dock → **Climbable Ledge** creates a `CSClimbable` (Area3D + box). Place it so the **top of the box sits on the ledge**; the yellow line in the viewport is the edge. Per object you can set:
+   - allow hang / climb up / shimmy;
+   - its own hang and climb animations;
+   - a climb time;
+   - a ledge drop (lip) and the top inset.
+3. **Detection:** when the character jumps into a CSClimbable, the system checks the hand sockets. The edge must be **within reach of the hands** (+ *Reach above the hands*), close to the wall and in front of the character. *Detect ledges on* chooses between **Climbable zones + any wall**, **Only Climbable zones** and **Any wall (raycast)**.
+4. **Grab:** the body snaps under the edge, faces the wall, and **both hands are placed on the edge with IK** (SkeletonIK3D, one per arm, root = *Arm bones in IK chain* above the hand). Spacing and offsets are configurable.
+5. **While hanging:**
+   - **left/right** to shimmy along the edge (limited to the box ends);
+   - **Jump** (or forward + Run) to **climb up**: the body is pulled up and the hands let go at 60%. The duration follows the climbing animation (*Climb duration = climb animation*);
+   - **Crouch** to drop.
+6. **Animations:** the states **Hanging**, **Shimmy Left**, **Shimmy Right** and **Climbing** (Animation Editor → Create Default States). Mixamo names like *Hanging Idle*, *Left/Right Shimmy* and *Braced Hang To Crouch* are detected. A CSClimbable can override them.
+7. **Graph:**
+   - events: **On Ledge Grabbed** (ledge point + climbable), **On Climbed Up**, **On Ledge Released**;
+   - actions: **Climb Up**, **Drop From Ledge**, **Try Grab Ledge**;
+   - values: **Is Hanging**, **Get Ledge Point**.
+
 ### Character Configurator (double-click the node)
 | Left: **Components** | Center: **Viewport / Behavior** | Right: **Details** |
 |---|---|---|
@@ -139,7 +160,7 @@ Open it from the **Behavior** bottom panel or the Configurator tab.
 | **Arrays** | Make Array, Length, Get, Contains, Add, Remove, Clear |
 | **Text** | Append, To String, To Name, To Text, Format Text |
 | **Character** | Self, Get Velocity/Speed/Location/Rotation/Transform, Is On Floor/Falling/Crouching/Hidden, Get Character State, Is Input Action Pressed, Set Location, Set Transform, Set Hidden, Set Input Enabled, Set Respawn Point, Kill Character |
-| **Movement** | **Input Axis Move** (event with Axis X/Y and World Direction), **Add Movement Input**, Add Movement Input (Axes), **Jump**, Launch Jump (Force), **Set Running**, **Set Crouching**, **Launch Character**, Set Velocity, Stop Movement Immediately, Face Direction, Set Speeds, Set Gravity Scale, **Set Built-in Input Enabled**, Get Movement Input, Is Moving, Is Running, **Is Pushing**, **Is Pulling**, Get Grabbed Object, **Set Grabbing**, Get Facing Direction |
+| **Movement** | On Ledge Grabbed, On Climbed Up, On Ledge Released, Climb Up, Drop From Ledge, Try Grab Ledge, Is Hanging, Get Ledge Point, **Input Axis Move** (event with Axis X/Y and World Direction), **Add Movement Input**, Add Movement Input (Axes), **Jump**, Launch Jump (Force), **Set Running**, **Set Crouching**, **Launch Character**, Set Velocity, Stop Movement Immediately, Face Direction, Set Speeds, Set Gravity Scale, **Set Built-in Input Enabled**, Get Movement Input, Is Moving, Is Running, **Is Pushing**, **Is Pulling**, Get Grabbed Object, **Set Grabbing**, Get Facing Direction |
 | **Animation** | Set Material Slot, Set Material Slot Color, Get Material Slot Count, Event Update Animation, On Animation State Changed, Get Animation State, Play/Stop Animation State, Play Animation, Set Animation Play Rate, Attach to/Detach from Socket |
 | **Camera** | Camera Shake, Set Camera Shake Enabled, Stop Camera Shake, Camera Focus On, Camera Release Focus, Set/Reset Camera Framing |
 | **Effects** | Print String, Make Noise, Play Sound, Spawn Scene |
@@ -201,7 +222,7 @@ States: `IDLE → PATROL → INVESTIGATE → CHASE → SEARCH → RETURN`, then 
 - The autoloads are repaired automatically when the plugin folder is replaced.
 
 ## 🛠️ Nightmare dock
-- **Create:** Character System, Enemy + Patrol, Camera (CSCamera).
+- **Create:** Character System, Enemy + Patrol, Camera (CSCamera), **Climbable Ledge**.
 - **Character Template:** a reusable `.tscn`, or Add Behavior to Selected.
 - **Level design:** Snap to Floor, Align Depth.
 - **Validate Scene:** catches common mistakes. Double-click an item to select the node.

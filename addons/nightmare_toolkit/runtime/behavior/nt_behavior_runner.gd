@@ -102,6 +102,9 @@ func _connect_character_signals() -> void:
 	_try_connect("respawned", func(): _fire("on_respawn"))
 	_try_connect("hidden_changed", func(h: bool): _fire("on_hidden" if h else "on_unhidden"))
 	_try_connect("state_changed", func(_old: int, new_state: int): _fire("on_state", {"novo_estado": _state_name(new_state)}, {"state": new_state}))
+	_try_connect("ledge_grabbed", func(point: Vector3, _n: Vector3, climbable: Node): _fire("on_ledge_grab", {"ledge_point": point, "climbable": climbable}))
+	_try_connect("climbed_up", func(): _fire("on_climbed_up"))
+	_try_connect("ledge_released", func(): _fire("on_ledge_release"))
 	_try_connect("anim_state_changed", func(_old: String, new_name: String): _fire("on_anim_state", {"estado": new_name}, {"anim": new_name}))
 
 
@@ -601,6 +604,10 @@ func _eval_inner(id: String, port: int) -> Variant:
 			return c != null and c.has_method("is_moving") and bool(c.call("is_moving"))
 		"is_running":
 			return c != null and c.has_method("is_running") and bool(c.call("is_running"))
+		"is_hanging":
+			return c != null and c.has_method("is_hanging") and bool(c.call("is_hanging"))
+		"get_ledge_point":
+			return c.call("get_ledge_point") if c and c.has_method("get_ledge_point") else Vector3.ZERO
 		"is_pushing":
 			return c != null and bool(c.get("is_pushing"))
 		"is_pulling":
@@ -668,6 +675,15 @@ func _do_action(id: String, type: String, p: Dictionary) -> Dictionary:
 		"face_direction":
 			if c and c.has_method("face_direction"):
 				c.call("face_direction", _in(id, "direction"), bool(_in(id, "instant")))
+		"climb_up":
+			if c and c.has_method("climb_up"):
+				c.call("climb_up")
+		"drop_ledge":
+			if c and c.has_method("drop_ledge"):
+				c.call("drop_ledge")
+		"try_grab_ledge":
+			if c and c.has_method("try_grab_ledge"):
+				c.call("try_grab_ledge")
 		"set_grabbing":
 			if c and c.has_method("set_grabbing"):
 				c.call("set_grabbing", bool(_in(id, "grabbing")))

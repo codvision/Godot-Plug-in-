@@ -15,6 +15,9 @@ signal hidden_changed(is_hidden: bool)
 signal died
 signal respawned
 signal anim_state_changed(old_state_name: String, new_state_name: String)
+signal ledge_grabbed(point: Vector3, normal: Vector3, climbable: Node)
+signal ledge_released
+signal climbed_up
 
 enum State { IDLE, WALK, RUN, CROUCH, AIR, HANG, CLIMB, DEAD }
 
@@ -57,15 +60,43 @@ enum State { IDLE, WALK, RUN, CROUCH, AIR, HANG, CLIMB, DEAD }
 @export_range(0.2, 1.0) var crouch_height_scale := 0.6
 @export var crouch_is_toggle := false
 
-@export_group("Ledges")
+@export_group("Ledge Grab & Climb")
 @export var ledge_grab_enabled := true
+## Where ledges can be grabbed: CSClimbable zones and/or any wall edge (raycast).
+@export_enum("Climbable zones + any wall", "Only Climbable zones", "Any wall (raycast)") var ledge_detection := 0
 @export var body_radius := 0.3
 @export var ledge_max_height := 1.5
 @export var ledge_min_height := 0.6
 @export var ledge_reach := 0.45
+## Distance from the feet to the ledge while hanging.
 @export var hang_offset := 1.05
+## Gap between the body and the wall while hanging.
+@export var hang_wall_gap := 0.02
 @export var climb_time := 0.45
+## Uses the length of the climbing animation as the climb duration.
+@export var match_climb_animation := true
+## Move sideways along the ledge while hanging.
+@export var can_shimmy := true
+@export var shimmy_speed := 1.0
+## How far above the hand sockets a ledge can still be reached (m).
+@export var hand_reach_above := 0.25
 @export_flags_3d_physics var ledge_mask := 1
+
+@export_group("Hand IK (Climbing)")
+## Places both hands exactly on the ledge with IK (needs the hand sockets).
+@export var hand_ik_enabled := true
+## Sockets (Animation Editor → Sockets) on the hand bones.
+@export var left_hand_socket := "LeftHand"
+@export var right_hand_socket := "RightHand"
+## Distance between the hands on the ledge.
+@export var hand_spacing := 0.45
+## Hand target offset up (+) from the ledge top.
+@export var hand_offset_up := 0.02
+## Hand target offset away from the wall (+).
+@export var hand_offset_out := 0.05
+## Bones from the hand up to the IK root (2 = forearm + upper arm).
+@export_range(1, 4) var arm_chain_length := 2
+@export var hand_ik_blend_time := 0.15
 
 @export_group("Noise")
 @export var walk_noise_radius := 3.0
@@ -152,6 +183,15 @@ var is_pulling := false
 ## Object currently grabbed (holding the grab action).
 var grabbed_object: Node3D
 var _grab_facing := Vector3.ZERO
+var _climbables: Array = []
+var _ledge: Dictionary = {}
+var _ledge_climbable: Node
+var _shimmy_dir := 0.0
+var _ik_nodes: Array = []
+var _ik_targets: Array = []
+var _ik_weight := 0.0
+var _ik_tween: Tween
+var _anim_override := false
 var _last_fall_speed := 0.0
 var _sound_players := {}
 var current_anim_state: CSAnimState
@@ -186,6 +226,7 @@ func _ready() -> void:
 	if animation_player and not animation_player.animation_finished.is_connected(_on_anim_finished):
 		animation_player.animation_finished.connect(_on_anim_finished)
 	_fix_sockets()
+	_setup_hand_ik.call_deferred()
 
 
 func _physics_process(delta: float) -> void:
@@ -202,7 +243,7 @@ func _physics_process(delta: float) -> void:
 		State.CLIMB:
 			return
 		State.HANG:
-			_process_hang()
+			_process_hang(delta)
 			return
 
 	var input_dir := _get_input_direction()
@@ -238,8 +279,8 @@ func _physics_process(delta: float) -> void:
 	_update_facing(input_dir, delta)
 	_process_footsteps(delta, input_dir)
 
-	if not is_on_floor() and input_dir.dot(facing) > 0.3:
-		_try_ledge_grab()
+	if not is_on_floor():
+		_try_ledge_grab(input_dir)
 
 	_update_state(input_dir)
 
@@ -470,8 +511,32 @@ func set_hide_source(source: Object, active: bool) -> void:
 
 # --- Ledges ------------------------------------------------------------------
 
-func _try_ledge_grab() -> void:
+## Called by CSClimbable zones.
+func _enter_climbable(c: Node) -> void:
+	if not _climbables.has(c):
+		_climbables.append(c)
+
+
+func _exit_climbable(c: Node) -> void:
+	_climbables.erase(c)
+
+
+func _try_ledge_grab(input_dir: Vector3) -> void:
 	if not ledge_grab_enabled or velocity.y > 1.5:
+		return
+	# 1) Interactive climb zones (CSClimbable), checked with the hands' reach.
+	if ledge_detection != 2:
+		for c in _climbables:
+			if not is_instance_valid(c) or not bool(c.get("enabled")) or not bool(c.get("allow_hang")):
+				continue
+			var ledge: Dictionary = c.call("get_ledge", global_position)
+			if not ledge.is_empty() and _can_reach_ledge(ledge, input_dir):
+				_grab_ledge(ledge, c)
+				return
+	if ledge_detection == 1:
+		return
+	# 2) Any wall edge (raycast), while moving toward it.
+	if input_dir.dot(facing) <= 0.3:
 		return
 	var fwd := facing.normalized()
 	var low := global_position + Vector3.UP * ledge_min_height
@@ -500,46 +565,315 @@ func _try_ledge_grab() -> void:
 	var top_y: float = top.position.y
 	if top_y - floor_y < hang_offset + 0.1:
 		return
-	_ledge_top = top.position
-	_ledge_normal = wall_normal
-	var hang_pos: Vector3 = wall.position + wall_normal * (body_radius + 0.02)
-	hang_pos.y = max(_ledge_top.y - hang_offset, floor_y + 0.02)
+	var n := NTUtil.flat(wall_normal).normalized()
+	var point: Vector3 = wall.position
+	point.y = top_y
+	_grab_ledge({
+		"point": point, "normal": n, "tangent": Vector3.UP.cross(n).normalized(),
+		"top_y": top_y, "climb_point": point - n * (body_radius + 0.1), "min_y": floor_y + 0.02,
+	}, null)
+
+
+## Hands-based reach test: the ledge must be within the reach of the hand sockets
+## (or ledge_max_height without sockets) and the character must face the wall.
+func _can_reach_ledge(ledge: Dictionary, input_dir: Vector3) -> bool:
+	var top_y: float = ledge.point.y
+	var feet := global_position.y
+	if top_y - feet < ledge_min_height:
+		return false  # low edge: just jump on top
+	var reach_y := feet + ledge_max_height
+	var hands := _hand_sockets()
+	if hands.size() == 2:
+		var hand_y := maxf((hands[0] as Node3D).global_position.y, (hands[1] as Node3D).global_position.y)
+		reach_y = maxf(reach_y, hand_y + hand_reach_above)
+	if top_y > reach_y:
+		return false
+	var n: Vector3 = ledge.normal
+	var dist := NTUtil.flat(global_position - (ledge.point as Vector3)).dot(n)
+	if dist < -0.05 or dist > body_radius + ledge_reach + 0.25:
+		return false
+	var toward := maxf(NTUtil.flat(facing).normalized().dot(-n), NTUtil.flat(input_dir).dot(-n))
+	return toward > 0.3
+
+
+func _grab_ledge(ledge: Dictionary, climbable: Node) -> void:
+	_ledge = ledge
+	_ledge_climbable = climbable
+	_ledge_top = ledge.point
+	_ledge_normal = ledge.normal
+	var hang_pos: Vector3 = (ledge.point as Vector3) + (ledge.normal as Vector3) * (body_radius + hang_wall_gap)
+	hang_pos.y = (ledge.point as Vector3).y - hang_offset
+	if ledge.has("min_y"):
+		hang_pos.y = maxf(hang_pos.y, float(ledge.min_y))
 	global_position = hang_pos
 	velocity = Vector3.ZERO
-	facing = -NTUtil.flat(wall_normal).normalized()
+	facing = -(ledge.normal as Vector3)
+	_update_facing(Vector3.ZERO, 1.0)
+	_shimmy_dir = 0.0
 	_set_state(State.HANG)
+	_start_hand_ik()
+	_play_ledge_override("hang_animation")
+	ledge_grabbed.emit(ledge.point, ledge.normal, climbable)
 
 
-func _process_hang() -> void:
+func _process_hang(delta: float) -> void:
+	_shimmy_dir = 0.0
 	if not input_enabled:
 		return
 	var input_dir := _get_input_direction()
-	if input_dir.dot(facing) > 0.6 and _wants_run():
+	var n: Vector3 = _ledge_normal
+	if input_dir.dot(-n) > 0.6 and _wants_run():
 		_climb_ledge()
+		return
+	var allow := can_shimmy and (_ledge_climbable == null or bool(_ledge_climbable.get("allow_shimmy")))
+	if not allow:
+		return
+	var t: Vector3 = _ledge.get("tangent", Vector3.UP.cross(n).normalized())
+	var side := input_dir.dot(t)
+	if absf(side) < 0.3:
+		return
+	var step := t * signf(side) * shimmy_speed * delta
+	var new_point := _ledge_top + step
+	if _ledge_climbable and _ledge.has("a"):
+		var a: Vector3 = _ledge.a
+		var b: Vector3 = _ledge.b
+		var ab := b - a
+		var length := ab.length()
+		var along := (new_point - a).dot(ab / maxf(length, 0.001))
+		var margin := minf(hand_spacing * 0.5 + 0.05, length * 0.5)
+		if along < margin or along > length - margin:
+			return
+	else:
+		var y := _probe_ledge_height(new_point, n)
+		if is_inf(y):
+			return
+		new_point.y = y
+	_ledge_top = new_point
+	_ledge["point"] = new_point
+	var hang_pos := new_point + n * (body_radius + hang_wall_gap)
+	hang_pos.y = new_point.y - hang_offset
+	global_position = hang_pos
+	var right := NTUtil.flat(facing).normalized().cross(Vector3.UP)
+	_shimmy_dir = signf(step.dot(right))
+	_update_ik_targets()
+
+
+## Height of a generic ledge at `point` (INF if there is no ledge there).
+func _probe_ledge_height(point: Vector3, normal: Vector3) -> float:
+	var from := point - normal * 0.12 + Vector3.UP * 0.3
+	var hit := _ray(from, from + Vector3.DOWN * 0.6)
+	if hit.is_empty() or (hit.normal as Vector3).dot(Vector3.UP) < 0.7:
+		return INF
+	return float(hit.position.y)
 
 
 func _climb_ledge() -> void:
 	if state != State.HANG:
 		return
+	if _ledge_climbable and not bool(_ledge_climbable.get("allow_climb_up")):
+		return
 	_set_state(State.CLIMB)
+	var dur := climb_time
+	var override_time := float(_ledge_climbable.get("climb_time_override")) if _ledge_climbable else 0.0
+	if override_time > 0.0:
+		dur = override_time
+	elif match_climb_animation:
+		var anim_len := _climb_animation_length()
+		if anim_len > 0.0:
+			dur = anim_len
+	_play_ledge_override("climb_animation")
 	var up_pos := global_position
 	up_pos.y = _ledge_top.y + 0.05
-	var final_pos := _ledge_top + facing * (body_radius + 0.1) + Vector3.UP * 0.05
+	var final_pos: Vector3 = _ledge.get("climb_point", _ledge_top + facing * (body_radius + 0.1))
+	final_pos.y = _ledge_top.y + 0.05
 	var tw := create_tween()
-	tw.tween_property(self, "global_position", up_pos, climb_time * 0.6).set_trans(Tween.TRANS_SINE)
-	tw.tween_property(self, "global_position", final_pos, climb_time * 0.4).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(self, "global_position", up_pos, dur * 0.6).set_trans(Tween.TRANS_SINE)
+	tw.tween_callback(_stop_hand_ik)  # hands let go once the body is up
+	tw.tween_property(self, "global_position", final_pos, dur * 0.4).set_trans(Tween.TRANS_SINE)
 	tw.tween_callback(_finish_climb)
+
+
+## Length of the climbing animation (climbable override or "Climbing" state).
+func _climb_animation_length() -> float:
+	if animation_player == null:
+		return 0.0
+	var anim_name: StringName = &""
+	var spd := 1.0
+	if _ledge_climbable and StringName(str(_ledge_climbable.get("climb_animation"))) != &"":
+		anim_name = StringName(str(_ledge_climbable.get("climb_animation")))
+	else:
+		for st in animation_states:
+			if st and st.enabled and st.condition == "climb" and st.animation != &"":
+				anim_name = st.animation
+				spd = maxf(st.speed, 0.05)
+				break
+	if anim_name == &"" or not animation_player.has_animation(anim_name):
+		return 0.0
+	return animation_player.get_animation(anim_name).length / spd
 
 
 func _finish_climb() -> void:
 	if state == State.CLIMB:
 		_set_state(State.IDLE)
+		_stop_hand_ik()
+		_end_ledge()
+		climbed_up.emit()
 
 
 func _drop_from_ledge() -> void:
 	global_position += _ledge_normal * 0.1
 	velocity = Vector3.ZERO
 	_set_state(State.AIR)
+	_stop_hand_ik()
+	_end_ledge()
+	ledge_released.emit()
+
+
+func _end_ledge() -> void:
+	_ledge = {}
+	_ledge_climbable = null
+	_shimmy_dir = 0.0
+	if _anim_override:
+		_anim_override = false
+		current_anim_state = null  # let the animation states take over again
+
+
+## Plays the climbable's own animation (hang_animation / climb_animation) if set.
+func _play_ledge_override(key: String) -> void:
+	if _ledge_climbable == null or animation_player == null:
+		return
+	var anim_name := StringName(str(_ledge_climbable.get(key)))
+	if anim_name != &"" and animation_player.has_animation(anim_name):
+		_anim_override = true
+		animation_player.play(anim_name, 0.15)
+
+
+# --- Hand IK -------------------------------------------------------------------
+
+func _hand_sockets() -> Array:
+	var out: Array = []
+	for socket_name in [left_hand_socket, right_hand_socket]:
+		var sock := get_socket(str(socket_name))
+		if sock == null:
+			return []
+		out.append(sock)
+	return out
+
+
+## Creates one SkeletonIK3D per arm (tip = hand socket bone).
+func _setup_hand_ik() -> void:
+	if not hand_ik_enabled or not ClassDB.class_exists("SkeletonIK3D"):
+		return
+	var skel := find_skeleton()
+	var hands := _hand_sockets()
+	if skel == null or hands.size() != 2:
+		return
+	for h in hands:
+		var bone := str(h.get("bone_name"))
+		var tip := skel.find_bone(bone)
+		if tip < 0:
+			continue
+		var root := tip
+		for i in arm_chain_length:
+			var parent := skel.get_bone_parent(root)
+			if parent < 0:
+				break
+			root = parent
+		var ik: Node = ClassDB.instantiate("SkeletonIK3D")
+		ik.name = "HandIK_" + String(h.name)
+		ik.set("root_bone", skel.get_bone_name(root))
+		ik.set("tip_bone", bone)
+		skel.add_child(ik)
+		var target := Node3D.new()
+		target.name = "HandTarget_" + String(h.name)
+		target.top_level = true
+		add_child(target)
+		ik.set("target_node", ik.get_path_to(target))
+		_set_ik_influence(ik, 0.0)
+		_ik_nodes.append(ik)
+		_ik_targets.append(target)
+
+
+func _set_ik_influence(ik: Node, w: float) -> void:
+	if "influence" in ik:
+		ik.set("influence", w)
+	if "interpolation" in ik:
+		ik.set("interpolation", w)
+
+
+func _update_ik_targets() -> void:
+	if _ik_targets.size() != 2:
+		return
+	var n := _ledge_normal
+	var right := NTUtil.flat(facing).normalized().cross(Vector3.UP).normalized()
+	var base := _ledge_top + n * hand_offset_out + Vector3.UP * hand_offset_up
+	(_ik_targets[0] as Node3D).global_position = base - right * hand_spacing * 0.5
+	(_ik_targets[1] as Node3D).global_position = base + right * hand_spacing * 0.5
+	if n.length() > 0.01:
+		for t in _ik_targets:
+			(t as Node3D).global_basis = Basis.looking_at(-n, Vector3.UP)
+
+
+func _start_hand_ik() -> void:
+	if _ik_nodes.is_empty():
+		return
+	_update_ik_targets()
+	for ik in _ik_nodes:
+		if ik.has_method("start"):
+			ik.call("start")
+	_tween_ik(1.0)
+
+
+func _stop_hand_ik() -> void:
+	if _ik_nodes.is_empty() or _ik_weight <= 0.0:
+		return
+	_tween_ik(0.0)
+
+
+func _tween_ik(to: float) -> void:
+	if _ik_tween and _ik_tween.is_valid():
+		_ik_tween.kill()
+	_ik_tween = create_tween()
+	_ik_tween.tween_method(_apply_ik_weight, _ik_weight, to, maxf(hand_ik_blend_time, 0.01))
+	if to <= 0.0:
+		_ik_tween.tween_callback(_ik_stop_all)
+
+
+func _apply_ik_weight(w: float) -> void:
+	_ik_weight = w
+	for ik in _ik_nodes:
+		_set_ik_influence(ik, w)
+
+
+func _ik_stop_all() -> void:
+	for ik in _ik_nodes:
+		if ik.has_method("stop"):
+			ik.call("stop")
+
+
+# --- Ledge API (Behavior Graph / code) ----------------------------------------
+
+func is_hanging() -> bool:
+	return state == State.HANG
+
+
+func climb_up() -> void:
+	_climb_ledge()
+
+
+func drop_ledge() -> void:
+	if state == State.HANG:
+		_drop_from_ledge()
+
+
+## Tries to grab a ledge right now (e.g. from the graph while in the air).
+func try_grab_ledge() -> void:
+	if not is_on_floor() and state != State.HANG and state != State.CLIMB:
+		_try_ledge_grab(facing)
+
+
+func get_ledge_point() -> Vector3:
+	return _ledge_top if state == State.HANG or state == State.CLIMB else Vector3.ZERO
 
 
 # --- Movement API (used by the Behavior Graph) -------------------------------
@@ -759,12 +1093,16 @@ func die() -> void:
 	if state == State.DEAD:
 		return
 	release_grab()
+	_stop_hand_ik()
+	_end_ledge()
 	_set_state(State.DEAD)
 	died.emit()
 
 
 func respawn_at(t: Transform3D) -> void:
 	release_grab()
+	_stop_hand_ik()
+	_end_ledge()
 	global_transform = t
 	velocity = Vector3.ZERO
 	_hide_sources.clear()
@@ -794,6 +1132,8 @@ func get_anim_state_name() -> String:
 
 func _update_anim_states(delta: float) -> void:
 	_land_timer = max(_land_timer - delta, 0.0)
+	if _anim_override and (state == State.HANG or state == State.CLIMB):
+		return
 	if animation_states.is_empty() or animation_player == null:
 		return
 	var best: CSAnimState = null
@@ -848,6 +1188,10 @@ func _anim_condition(st: CSAnimState) -> bool:
 			return _land_timer > 0.0 and is_on_floor()
 		"hang":
 			return state == State.HANG
+		"shimmy_left":
+			return state == State.HANG and _shimmy_dir < 0.0
+		"shimmy_right":
+			return state == State.HANG and _shimmy_dir > 0.0
 		"climb":
 			return state == State.CLIMB
 		"hidden":
