@@ -6,7 +6,9 @@ extends VBoxContainer
 ## String magenta, Text pink, Vector yellow, Rotator purple, Transform orange,
 ## Object light blue. Unconnected data inputs show an editable default value.
 
-const HELP := "Right click or drag a wire into empty space: add node  ·  Delete: remove  ·  Ctrl+C/V: copy/paste  ·  Ctrl+D: duplicate  ·  Ctrl+Z: undo"
+const HELP := "Drag empty space: pan  ·  Shift+drag: box select  ·  Right click or drag a wire into empty space: add node  ·  Delete: remove  ·  Ctrl+C/V/D  ·  Ctrl+Z: undo"
+## Empty space added under the last row of every node so it doesn't look cut off.
+const NODE_BOTTOM_PADDING := 8.0
 
 ## Pins whose text value gets a dropdown (node_type:pin -> list kind).
 const PIN_HINTS := {
@@ -33,6 +35,8 @@ var _pending_dir := ""  # "" | "from_output" | "from_input"
 var _pending_type := ""
 var _param_dirty := false
 var _live_until := 0
+var _panning := false
+var _pan_moved := false
 
 var _title: Label
 var _live_label: Label
@@ -124,6 +128,7 @@ func _init() -> void:
 	_ge.copy_nodes_request.connect(_on_copy)
 	_ge.paste_nodes_request.connect(_on_paste)
 	_ge.popup_request.connect(_on_popup)
+	_ge.gui_input.connect(_on_graph_input)
 	_ge.end_node_move.connect(_on_nodes_moved)
 	_split.add_child(_ge)
 	_register_connection_types()
@@ -157,6 +162,44 @@ func _exit_tree() -> void:
 func _process(_delta: float) -> void:
 	if _live_label.visible and Time.get_ticks_msec() > _live_until:
 		_live_label.visible = false
+
+
+## Left mouse on empty space pans the graph (click on a node still selects it).
+## Shift/Ctrl + drag keeps Godot's box selection.
+func _on_graph_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index != MOUSE_BUTTON_LEFT:
+			return
+		if mb.pressed:
+			if mb.shift_pressed or mb.ctrl_pressed or mb.double_click or _is_mouse_over_node():
+				return
+			_panning = true
+			_pan_moved = false
+			_ge.mouse_default_cursor_shape = Control.CURSOR_DRAG
+			_ge.accept_event()
+		elif _panning:
+			_panning = false
+			_ge.mouse_default_cursor_shape = Control.CURSOR_ARROW
+			if not _pan_moved:
+				for c in _ge.get_children():
+					if c is GraphNode:
+						(c as GraphNode).selected = false
+			_ge.accept_event()
+	elif event is InputEventMouseMotion and _panning:
+		var mm := event as InputEventMouseMotion
+		if mm.relative.length() > 0.0:
+			_pan_moved = true
+			_ge.scroll_offset -= mm.relative
+		_ge.accept_event()
+
+
+func _is_mouse_over_node() -> bool:
+	var mouse := _ge.get_global_mouse_position()
+	for c in _ge.get_children():
+		if c is GraphNode and (c as GraphNode).get_global_rect().has_point(mouse):
+			return true
+	return false
 
 
 func _bar_button(bar: Control, text: String, cb: Callable, tip: String) -> Button:
@@ -363,6 +406,10 @@ func _make_graph_node(d: Dictionary) -> GraphNode:
 			i < left.size(), NTBehaviorLibrary.type_id(lt), NTBehaviorLibrary.type_color(lt),
 			i < right.size(), NTBehaviorLibrary.type_id(rt), NTBehaviorLibrary.type_color(rt))
 	gn.set_meta(&"pin_widgets", widgets)
+	var bottom_pad := Control.new()
+	bottom_pad.custom_minimum_size.y = NODE_BOTTOM_PADDING
+	bottom_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	gn.add_child(bottom_pad)
 
 	var col: Color = NTBehaviorLibrary.KIND_COLORS.get(kind, Color.DIM_GRAY)
 	var sb := StyleBoxFlat.new()
