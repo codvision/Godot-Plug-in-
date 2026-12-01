@@ -39,13 +39,6 @@ static func make_visual() -> Node3D:
 	return visual
 
 
-static func make_hold_point() -> Marker3D:
-	var m := Marker3D.new()
-	m.name = "PontoDeSegurar"
-	m.position = Vector3(0, 0.9, -0.45)
-	return m
-
-
 static func make_animation_player() -> AnimationPlayer:
 	var ap := AnimationPlayer.new()
 	ap.name = "Animacoes"
@@ -72,8 +65,6 @@ static func build_default(ch: Node, scene_root: Node, with_camera: bool) -> void
 	ch.add_child(cs, true)
 	var visual := make_visual()
 	ch.add_child(visual, true)
-	var hold := make_hold_point()
-	visual.add_child(hold, true)
 	var ap := make_animation_player()
 	ch.add_child(ap, true)
 	if with_camera:
@@ -81,7 +72,6 @@ static func build_default(ch: Node, scene_root: Node, with_camera: bool) -> void
 	ch.add_child(make_behavior(), true)
 	ch.set("collision_shape", cs)
 	ch.set("visual_root", visual)
-	ch.set("hold_point", hold)
 	ch.set("animation_player", ap)
 	for c in ch.get_children():
 		own(c, scene_root)

@@ -21,10 +21,10 @@ const KIND_COLORS := {
 
 const CONDITIONS := [
 	"está no chão", "está agachado", "está escondido", "está correndo",
-	"está segurando objeto", "estado é", "flag ligada", "variável", "chance %",
+	"estado é", "flag ligada", "variável", "chance %",
 ]
 const OPERATORS := ["==", "!=", ">", "<", ">=", "<="]
-const STATES := ["qualquer", "IDLE", "WALK", "RUN", "CROUCH", "AIR", "HANG", "CLIMB", "GRAB", "DEAD"]
+const STATES := ["qualquer", "IDLE", "WALK", "RUN", "CROUCH", "AIR", "HANG", "CLIMB", "DEAD"]
 
 const NODES := {
 	# --- Eventos -------------------------------------------------------------
@@ -74,6 +74,8 @@ const NODES := {
 		"params": [["ligado", "Controles ligados", "bool", true]]},
 	"play_anim": {"title": "Tocar Animação", "cat": "Personagem", "kind": "action", "in": true, "outs": [""],
 		"params": [["animacao", "Animação", "anim", ""], ["mistura", "Transição (s)", "float", 0.15]]},
+	"set_respawn": {"title": "Salvar Ponto de Renascimento", "cat": "Personagem", "kind": "action", "in": true, "outs": [""],
+		"params": [["salvar_jogo", "Também salvar o jogo (slot)", "int", -1]]},
 	"kill": {"title": "Matar Personagem", "cat": "Personagem", "kind": "action", "in": true, "outs": [""],
 		"params": [["motivo", "Motivo", "string", "grafo"]]},
 
@@ -85,6 +87,11 @@ const NODES := {
 	"camera_focus": {"title": "Focar Câmera", "cat": "Câmera", "kind": "action", "in": true, "outs": [""],
 		"params": [["alvo", "Nó (vazio = personagem)", "string", ""], ["duracao", "Duração (0 = até voltar)", "float", 2.0],
 			["forca", "Força (0-1)", "float", 1.0]]},
+	"camera_framing": {"title": "Mudar Enquadramento", "cat": "Câmera", "kind": "action", "in": true, "outs": [""],
+		"params": [["distancia", "Distância (x, y, z)", "vector3", "0, 1.5, 5"], ["olhar", "Para onde olha (x, y, z)", "vector3", "0, 0.6, 0"],
+			["fov", "Campo de visão (0 = padrão)", "float", 0.0], ["velocidade", "Velocidade da transição", "float", 1.5]]},
+	"camera_framing_reset": {"title": "Enquadramento Padrão", "cat": "Câmera", "kind": "action", "in": true, "outs": [""],
+		"params": [["velocidade", "Velocidade da transição", "float", 1.5]]},
 	"camera_release": {"title": "Câmera Voltar ao Normal", "cat": "Câmera", "kind": "action", "in": true, "outs": [""], "params": []},
 	"camera_shake_toggle": {"title": "Ligar/Desligar Tremor", "cat": "Câmera", "kind": "action", "in": true, "outs": [""],
 		"params": [["ligado", "Tremor ligado", "bool", true], ["global", "Em todas as câmeras", "bool", true]]},
@@ -153,6 +160,9 @@ const DESCRIPTIONS := {
 	"noise": "Faz um barulho que atrai inimigos próximos.",
 	"shake": "Treme a câmera (não faz nada se o tremor estiver desligado).",
 	"camera_focus": "A câmera olha para um nó (ex.: revelar um inimigo) por alguns segundos.",
+	"camera_framing": "Troca o enquadramento da câmera com transição suave (ex.: corredor apertado, sala grande).",
+	"camera_framing_reset": "Volta a câmera ao enquadramento padrão.",
+	"set_respawn": "Marca a posição atual do personagem como ponto de renascimento (checkpoint). Slot -1 = não salva o jogo.",
 	"camera_release": "A câmera para de focar e volta a seguir o personagem.",
 	"camera_shake_toggle": "Liga ou desliga o tremor de câmera (ex.: opção de acessibilidade).",
 	"stop_shake": "Para imediatamente um tremor em andamento.",

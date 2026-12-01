@@ -7,10 +7,10 @@ extends Window
 const Builder := preload("res://addons/nightmare_toolkit/editor/nt_character_builder.gd")
 const GraphEditorScript := preload("res://addons/nightmare_toolkit/editor/nt_graph_editor.gd")
 
-const STATES := ["IDLE", "WALK", "RUN", "CROUCH", "AIR", "HANG", "CLIMB", "GRAB", "DEAD"]
+const STATES := ["IDLE", "WALK", "RUN", "CROUCH", "AIR", "HANG", "CLIMB", "DEAD"]
 const STATE_LABELS := {
 	"IDLE": "Parado", "WALK": "Andando", "RUN": "Correndo", "CROUCH": "Agachado",
-	"AIR": "No ar (pulo/queda)", "HANG": "Pendurado", "CLIMB": "Subindo", "GRAB": "Segurando", "DEAD": "Morto",
+	"AIR": "No ar (pulo/queda)", "HANG": "Pendurado", "CLIMB": "Subindo", "DEAD": "Morto",
 }
 
 ## [título, [[propriedade, rótulo, min, max, passo] ou [propriedade, rótulo] para sim/não]]
@@ -20,8 +20,6 @@ const FIELDS := [
 		["can_jump", "Pode pular"],
 		["can_crouch", "Pode agachar"],
 		["ledge_grab_enabled", "Pode agarrar bordas"],
-		["can_grab_objects", "Pode pegar/empurrar objetos"],
-		["can_use_objects", "Pode usar alavancas/portas"],
 		["allow_depth_movement", "Pode andar em profundidade (W/S)"],
 		["makes_noise", "Faz barulho (inimigos ouvem)"],
 	]],
@@ -51,9 +49,6 @@ const FIELDS := [
 		["ledge_max_height", "Altura máx. que alcança", 0.5, 4.0, 0.05],
 		["hang_offset", "Altura das mãos", 0.3, 3.0, 0.05],
 		["climb_time", "Tempo para subir (s)", 0.1, 3.0, 0.05],
-	]],
-	["Interação", [
-		["interact_radius", "Alcance para pegar/usar", 0.2, 3.0, 0.05],
 	]],
 	["Barulho (raio em metros)", [
 		["walk_noise_radius", "Andando", 0.0, 30.0, 0.5],
@@ -93,7 +88,6 @@ const TIPS := {
 	"crouch_height_scale": "Fração da altura normal quando agachado (0.6 = 60%).",
 	"ledge_max_height": "Até que altura acima dos pés o personagem consegue agarrar.",
 	"hang_offset": "Distância entre os pés e a borda quando pendurado.",
-	"interact_radius": "Distância para detectar objetos e alavancas.",
 	"camera_relative": "Ligado: 'direita' é a direita da câmera. Desligado: eixo X do mundo (melhor para câmera lateral).",
 	"shake_enabled": "Desligado: esta câmera nunca treme (sustos, inimigos, gatilhos).",
 	"shake_intensity": "Multiplica a força de todos os tremores (0.5 = metade).",
@@ -113,7 +107,6 @@ const COMPONENTS := [
 	["colisao", "Colisão"],
 	["visual", "Visual"],
 	["animacao", "Animações"],
-	["segurar", "Ponto de Segurar"],
 	["camera", "Câmera"],
 	["comportamento", "Comportamento"],
 ]
@@ -392,8 +385,6 @@ func _describe(n: Node) -> String:
 		return "colisão"
 	if n == _ch.get("animation_player"):
 		return "animações"
-	if n == _ch.get("hold_point"):
-		return "onde segura objetos"
 	if n is CSCamera:
 		return "câmera"
 	if n is NTBehaviorRunner:
@@ -443,8 +434,6 @@ func _has_component(key: String) -> bool:
 			return _ch.get("visual_root") != null
 		"animacao":
 			return _ch.get("animation_player") != null
-		"segurar":
-			return _ch.get("hold_point") != null
 		"camera":
 			return _ch.get_children().any(func(c): return c is CSCamera)
 		"comportamento":
@@ -469,12 +458,6 @@ func _add_component(key: String) -> void:
 		"animacao":
 			node = Builder.make_animation_player()
 			prop = "animation_player"
-		"segurar":
-			node = Builder.make_hold_point()
-			prop = "hold_point"
-			var vis = _ch.get("visual_root")
-			if vis is Node:
-				parent = vis
 		"camera":
 			node = Builder.make_camera(_ch)
 		"comportamento":
@@ -607,7 +590,6 @@ const HELP_TEXTS := {
 	"visual": "Agrupa a aparência. No jogo, ele gira sozinho para onde o personagem anda.",
 	"model": "O modelo 3D. Ajuste tamanho, direção e altura até encaixar na colisão.",
 	"anim": "Guarda as animações. Escolha qual animação toca em cada situação.",
-	"hold": "Ponto onde ficam os objetos carregados (normalmente nas mãos).",
 	"camera": "A câmera que segue o personagem.",
 	"behavior": "A lógica em blocos. Edite na aba Comportamento, no centro.",
 	"other": "Propriedades deste nó.",
@@ -639,9 +621,6 @@ func _refresh_details() -> void:
 			_details_model(n as Node3D)
 		"anim":
 			_details_animation(n as AnimationPlayer)
-		"hold":
-			_section(_details, "Posição")
-			_add_vector3(n, "position", "Posição (x, y, z)")
 		"camera":
 			_details_camera(n)
 		"behavior":
@@ -659,8 +638,6 @@ func _component_kind(n: Node) -> String:
 		return "visual"
 	if n is AnimationPlayer:
 		return "anim"
-	if n == _ch.get("hold_point"):
-		return "hold"
 	if n is CSCamera:
 		return "camera"
 	if n is NTBehaviorRunner:
@@ -1019,7 +996,7 @@ func _remove_component(n: Node) -> void:
 	var ur: EditorUndoRedoManager = plugin.get_undo_redo()
 	_self_change = true
 	ur.create_action("Personagem: remover " + String(n.name))
-	for prop in ["visual_root", "collision_shape", "animation_player", "hold_point"]:
+	for prop in ["visual_root", "collision_shape", "animation_player"]:
 		var v = _ch.get(prop)
 		if v is Node and (v == n or n.is_ancestor_of(v)):
 			ur.add_do_property(_ch, prop, null)

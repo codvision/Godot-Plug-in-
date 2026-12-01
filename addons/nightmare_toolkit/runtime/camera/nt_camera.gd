@@ -4,7 +4,8 @@ extends Camera3D
 ## direção do movimento, ignora pulos (não balança a cada salto), tem zona morta,
 ## desvia de paredes, reage ao personagem (agachado, escondido, correndo),
 ## pode focar em pontos de interesse e tem tremor que pode ser desligado.
-## Obedece a NTCameraZone para enquadramentos especiais.
+## O enquadramento pode ser trocado durante o jogo com set_framing()
+## (ou pelo bloco "Mudar Enquadramento" do Grafo de Comportamento).
 
 ## Liga/desliga o tremor em TODAS as câmeras (ex.: opção de acessibilidade no menu).
 ## Valor inicial: Configurações do Projeto → nightmare_toolkit/camera/shake_enabled.
@@ -76,7 +77,7 @@ static var _settings_loaded := false
 @export_group("Foco")
 @export var focus_blend_speed := 2.0
 
-var _zones: Array[NTCameraZone] = []
+var _framing: Dictionary = {}  # enquadramento temporário (set_framing)
 var _cur_offset := Vector3.ZERO
 var _cur_look := Vector3.ZERO
 var _cur_fov := 45.0
@@ -125,9 +126,8 @@ func snap_to_target() -> void:
 	_dz_init = false
 	_arm_len = -1.0
 	var anchor := _anchor_position()
-	var zone := _active_zone()
-	var pos := _desired_position(anchor, zone)
-	var look := _look_point(anchor, zone)
+	var pos := _desired_position(anchor)
+	var look := _look_point(anchor)
 	_base_transform = _look_transform(pos, look, Basis.IDENTITY)
 	global_transform = _base_transform
 
@@ -168,16 +168,21 @@ func release_focus() -> void:
 	_focus_time_left = -1.0
 
 
-func push_zone(zone: Node) -> void:
-	var z := zone as NTCameraZone
-	if z and not _zones.has(z):
-		_zones.append(z)
+## Troca o enquadramento com transição suave (ex.: corredor apertado, sala grande).
+## new_fov <= 0 mantém o campo de visão padrão.
+func set_framing(new_offset: Vector3, new_look_offset: Vector3, new_fov: float = 0.0, blend_speed: float = 1.5) -> void:
+	_framing = {
+		"offset": new_offset,
+		"look": new_look_offset,
+		"fov": new_fov if new_fov > 0.0 else default_fov,
+		"speed": blend_speed,
+	}
 
 
-func pop_zone(zone: Node) -> void:
-	var z := zone as NTCameraZone
-	if z:
-		_zones.erase(z)
+## Volta ao enquadramento padrão (offset / look_offset / default_fov).
+func reset_framing(blend_speed: float = 1.5) -> void:
+	_framing = {}
+	settings_blend_speed = blend_speed
 
 
 # --- Atualização -------------------------------------------------------------
@@ -203,16 +208,14 @@ func _update(delta: float) -> void:
 	var vel := _target_velocity()
 	_ahead = _ahead.lerp(vel.limit_length(1.0) * look_ahead, _damp(look_ahead_smoothing, delta))
 
-	var zone := _active_zone()
 	var anchor := _anchor_position()
-	var desired := _desired_position(anchor, zone)
-	var k := follow_smoothing * (zone.follow_multiplier if zone else 1.0)
+	var desired := _desired_position(anchor)
 	var pos := _base_transform.origin
-	var kh := _damp(k, delta)
-	var kv := _damp(vertical_smoothing * (zone.follow_multiplier if zone else 1.0), delta)
+	var kh := _damp(follow_smoothing, delta)
+	var kv := _damp(vertical_smoothing, delta)
 	pos = Vector3(lerpf(pos.x, desired.x, kh), lerpf(pos.y, desired.y, kv), lerpf(pos.z, desired.z, kh))
 
-	var look := _look_point(anchor, zone)
+	var look := _look_point(anchor)
 	var final_pos := _avoid(look, pos, delta)
 	var goal := _look_transform(final_pos, look, _base_transform.basis)
 	var b := _base_transform.basis.orthonormalized().slerp(goal.basis, _damp(rotation_smoothing, delta))
@@ -275,23 +278,15 @@ func _anchor_position() -> Vector3:
 	return p
 
 
-func _desired_position(anchor: Vector3, zone: NTCameraZone) -> Vector3:
-	if zone and zone.fixed_position:
-		return zone.fixed_position.global_position
+func _desired_position(anchor: Vector3) -> Vector3:
 	var p := anchor + _cur_offset * _dist_mult + _ahead
-	if zone and zone.use_bounds:
-		p = p.clamp(zone.bounds_min, zone.bounds_max)
-	elif use_bounds:
+	if use_bounds:
 		p = p.clamp(bounds_min, bounds_max)
 	return p
 
 
-func _look_point(anchor: Vector3, zone: NTCameraZone) -> Vector3:
-	var look: Vector3
-	if zone and zone.look_at_node:
-		look = zone.look_at_node.global_position
-	else:
-		look = anchor + _cur_look + _ahead * 0.5
+func _look_point(anchor: Vector3) -> Vector3:
+	var look := anchor + _cur_look + _ahead * 0.5
 	if _focus_weight > 0.001:
 		var fp = _focus_point()
 		if fp != null:
@@ -367,25 +362,16 @@ func _look_transform(pos: Vector3, look: Vector3, fallback: Basis) -> Transform3
 
 
 func _blend_settings(delta: float) -> void:
-	var zone := _active_zone()
 	var want_offset := offset
 	var want_look := look_offset
 	var want_fov := default_fov
 	var speed := settings_blend_speed
-	if zone:
-		want_offset = zone.offset
-		want_look = zone.look_offset
-		want_fov = zone.fov
-		speed = zone.blend_speed
+	if not _framing.is_empty():
+		want_offset = _framing.offset
+		want_look = _framing.look
+		want_fov = _framing.fov
+		speed = _framing.speed
 	var k := _damp(speed, delta)
 	_cur_offset = _cur_offset.lerp(want_offset, k)
 	_cur_look = _cur_look.lerp(want_look, k)
 	_cur_fov = lerpf(_cur_fov, want_fov, k)
-
-
-func _active_zone() -> NTCameraZone:
-	var best: NTCameraZone = null
-	for z in _zones:
-		if is_instance_valid(z) and (best == null or z.zone_priority >= best.zone_priority):
-			best = z
-	return best

@@ -2,28 +2,22 @@ class_name NTPlayer
 extends CharacterBody3D
 ## Controlador de personagem pequeno para plataforma/terror 3D com câmera lateral.
 ## Andar, correr, agachar (silencioso), pular com coyote time e jump buffer,
-## agarrar bordas e subir, empurrar/carregar objetos (NTGrabbable),
-## interagir (NTInteractable), se esconder (NTHidingSpot) e emitir ruído.
+## agarrar bordas e subir, ficar escondido dos inimigos e emitir ruído.
 
 signal state_changed(old_state: int, new_state: int)
 signal footstep(running: bool)
 signal jumped
 signal landed(fall_speed: float)
 signal hidden_changed(is_hidden: bool)
-signal interaction_target_changed(target: Node)
 signal died
 signal respawned
 
-enum State { IDLE, WALK, RUN, CROUCH, AIR, HANG, CLIMB, GRAB, DEAD }
+enum State { IDLE, WALK, RUN, CROUCH, AIR, HANG, CLIMB, DEAD }
 
 @export_group("Habilidades")
 @export var can_run := true
 @export var can_jump := true
 @export var can_crouch := true
-## Pegar/empurrar objetos (NTGrabbable).
-@export var can_grab_objects := true
-## Usar alavancas, portas etc. (NTInteractable).
-@export var can_use_objects := true
 ## Passos e quedas fazem barulho que os inimigos ouvem.
 @export var makes_noise := true
 
@@ -41,7 +35,7 @@ enum State { IDLE, WALK, RUN, CROUCH, AIR, HANG, CLIMB, GRAB, DEAD }
 
 @export_group("Direção do input")
 ## Se true, o input segue a câmera atual. Se false, usa os eixos abaixo
-## (recomendado para câmera lateral com zonas de câmera que mudam de ângulo).
+## (recomendado para câmera lateral).
 @export var camera_relative := false
 @export var world_right := Vector3.RIGHT
 @export var world_forward := Vector3.FORWARD
@@ -69,12 +63,6 @@ enum State { IDLE, WALK, RUN, CROUCH, AIR, HANG, CLIMB, GRAB, DEAD }
 @export var climb_time := 0.45
 @export_flags_3d_physics var ledge_mask := 1
 
-@export_group("Interação")
-@export var interact_radius := 0.9
-@export_flags_3d_physics var interact_mask := 0xFFFFFFFF
-## Ponto onde objetos carregados ficam. Se vazio, usa um ponto à frente.
-@export var hold_point: Node3D
-
 @export_group("Ruído")
 @export var walk_noise_radius := 3.0
 @export var run_noise_radius := 8.0
@@ -99,8 +87,6 @@ enum State { IDLE, WALK, RUN, CROUCH, AIR, HANG, CLIMB, GRAB, DEAD }
 var state: int = State.IDLE
 var is_hidden := false
 var facing := Vector3.RIGHT
-var interaction_target: Node
-var held_object: NTGrabbable
 
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity", 9.8)
 var _coyote := 0.0
@@ -112,8 +98,6 @@ var _stand_height := 0.0
 var _stand_shape_y := 0.0
 var _ledge_top := Vector3.ZERO
 var _ledge_normal := Vector3.ZERO
-var _grab_offset := Vector3.ZERO
-var _interact_scan := 0.0
 var _was_on_floor := true
 var _last_fall_speed := 0.0
 
@@ -161,7 +145,7 @@ func _physics_process(delta: float) -> void:
 		_last_fall_speed = max(_last_fall_speed, -velocity.y)
 
 	# Pulo
-	if can_jump and _jump_buffer > 0.0 and _coyote > 0.0 and not _crouching and _can_jump():
+	if can_jump and _jump_buffer > 0.0 and _coyote > 0.0 and not _crouching:
 		velocity.y = jump_velocity
 		_jump_buffer = 0.0
 		_coyote = 0.0
@@ -181,10 +165,8 @@ func _physics_process(delta: float) -> void:
 
 	move_and_slide()
 	_process_landing()
-	_process_grab(delta)
 	_update_facing(input_dir, delta)
 	_process_footsteps(delta, input_dir)
-	_scan_interactables(delta)
 
 	if not is_on_floor() and input_dir.dot(facing) > 0.3:
 		_try_ledge_grab()
@@ -199,10 +181,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		_jump_buffer = jump_buffer_time
 		if state == State.HANG:
 			_climb_ledge()
-	if event.is_action_pressed("nt_interact"):
-		_on_interact_pressed()
-	if event.is_action_released("nt_interact"):
-		release_object()
 	if can_crouch and crouch_is_toggle and event.is_action_pressed("nt_crouch"):
 		_crouching = not _crouching
 	if state == State.HANG and event.is_action_pressed("nt_crouch"):
@@ -234,8 +212,6 @@ func _current_speed() -> float:
 		s = crouch_speed
 	elif can_run and Input.is_action_pressed("nt_run") and input_enabled:
 		s = run_speed
-	if held_object:
-		s *= held_object.speed_scale
 	return s
 
 
@@ -254,13 +230,7 @@ func _update_timers(delta: float) -> void:
 		_coyote = max(_coyote - delta, 0.0)
 
 
-func _can_jump() -> bool:
-	return held_object == null or held_object.mode == NTGrabbable.Mode.CARRY
-
-
 func _update_facing(input_dir: Vector3, delta: float) -> void:
-	if held_object and held_object.mode == NTGrabbable.Mode.DRAG:
-		return  # empurrando/puxando: mantém a frente no objeto
 	if input_dir.length() > 0.1:
 		facing = facing.slerp(input_dir.normalized(), clamp(turn_speed * delta, 0.0, 1.0)).normalized()
 	var node: Node3D = visual_root if visual_root else self
@@ -302,9 +272,7 @@ func _process_footsteps(delta: float, input_dir: Vector3) -> void:
 
 func _update_state(input_dir: Vector3) -> void:
 	var s: int
-	if held_object:
-		s = State.GRAB
-	elif not is_on_floor():
+	if not is_on_floor():
 		s = State.AIR
 	elif _crouching:
 		s = State.CROUCH
@@ -330,7 +298,7 @@ func _play_state_animation() -> void:
 	var key: String = State.keys()[state]
 	if state_animations.has(key) and animation_player.has_animation(state_animations[key]):
 		var anim_name: StringName = state_animations[key]
-		if force_loop_animations and state in [State.IDLE, State.WALK, State.RUN, State.CROUCH, State.AIR, State.HANG, State.GRAB]:
+		if force_loop_animations and state in [State.IDLE, State.WALK, State.RUN, State.CROUCH, State.AIR, State.HANG]:
 			var anim := animation_player.get_animation(anim_name)
 			if anim and anim.loop_mode == Animation.LOOP_NONE:
 				anim.loop_mode = Animation.LOOP_LINEAR
@@ -374,7 +342,8 @@ func _has_headroom() -> bool:
 
 # --- Esconder ----------------------------------------------------------------
 
-## Chamado pelos NTHidingSpot.
+## Marca o personagem como escondido (inimigos não o veem) enquanto houver
+## alguma "fonte" ativa. Use de scripts ou pelo bloco "Chamar Função" do grafo.
 func set_hide_source(source: Object, active: bool) -> void:
 	if active:
 		_hide_sources[source] = true
@@ -389,7 +358,7 @@ func set_hide_source(source: Object, active: bool) -> void:
 # --- Bordas ------------------------------------------------------------------
 
 func _try_ledge_grab() -> void:
-	if not ledge_grab_enabled or held_object or velocity.y > 1.5:
+	if not ledge_grab_enabled or velocity.y > 1.5:
 		return
 	var fwd := facing.normalized()
 	var low := global_position + Vector3.UP * ledge_min_height
@@ -460,95 +429,6 @@ func _drop_from_ledge() -> void:
 	_set_state(State.AIR)
 
 
-# --- Interação / agarrar -----------------------------------------------------
-
-func _scan_interactables(delta: float) -> void:
-	_interact_scan -= delta
-	if _interact_scan > 0.0:
-		return
-	_interact_scan = 0.1
-	var best := _find_interaction_target()
-	if best != interaction_target:
-		interaction_target = best
-		interaction_target_changed.emit(best)
-
-
-func _find_interaction_target() -> Node:
-	var shape := SphereShape3D.new()
-	shape.radius = interact_radius
-	var q := PhysicsShapeQueryParameters3D.new()
-	q.shape = shape
-	q.transform = Transform3D(Basis.IDENTITY, global_position + Vector3.UP * 0.5 + facing * interact_radius * 0.5)
-	q.collide_with_areas = true
-	q.collision_mask = interact_mask
-	var excl: Array[RID] = [get_rid()]
-	q.exclude = excl
-	var best: Node = null
-	var best_d := INF
-	for hit in get_world_3d().direct_space_state.intersect_shape(q, 16):
-		var c: Node = hit.collider
-		var ok := false
-		if c is NTInteractable:
-			ok = can_use_objects and (c as NTInteractable).can_interact(self)
-		elif c is NTGrabbable:
-			ok = can_grab_objects and (c as NTGrabbable).enabled
-		if not ok:
-			continue
-		var d := global_position.distance_squared_to((c as Node3D).global_position)
-		if d < best_d:
-			best_d = d
-			best = c
-	return best
-
-
-func _on_interact_pressed() -> void:
-	if state in [State.HANG, State.CLIMB]:
-		return
-	var t := _find_interaction_target()
-	if t is NTInteractable:
-		(t as NTInteractable).interact(self)
-	elif t is NTGrabbable:
-		grab_object(t as NTGrabbable)
-
-
-func grab_object(obj: NTGrabbable) -> void:
-	if held_object:
-		release_object()
-	held_object = obj
-	_grab_offset = obj.global_position - global_position
-	if obj.mode == NTGrabbable.Mode.DRAG:
-		facing = NTUtil.flat(_grab_offset).normalized()
-	obj.on_grabbed(self)
-
-
-func release_object() -> void:
-	if held_object == null:
-		return
-	var obj := held_object
-	held_object = null
-	obj.on_released(self)
-
-
-func get_hold_position() -> Vector3:
-	if held_object and held_object.mode == NTGrabbable.Mode.DRAG:
-		var p := global_position + NTUtil.flat(_grab_offset)
-		p.y = held_object.global_position.y
-		return p
-	if hold_point:
-		return hold_point.global_position
-	return global_position + Vector3.UP * 0.9 + facing * 0.45
-
-
-func _process_grab(_delta: float) -> void:
-	if held_object == null:
-		return
-	if not is_instance_valid(held_object) or not Input.is_action_pressed("nt_interact"):
-		release_object()
-		return
-	if global_position.distance_to(held_object.global_position) > held_object.break_distance:
-		release_object()
-
-
 # --- Vida / morte ------------------------------------------------------------
 
 func _kill(reason: StringName) -> void:
@@ -563,7 +443,6 @@ func _kill(reason: StringName) -> void:
 func die() -> void:
 	if state == State.DEAD:
 		return
-	release_object()
 	_set_state(State.DEAD)
 	died.emit()
 
@@ -584,7 +463,5 @@ func respawn_at(t: Transform3D) -> void:
 
 func _ray(from: Vector3, to: Vector3) -> Dictionary:
 	var exclude: Array[RID] = [get_rid()]
-	if held_object:
-		exclude.append(held_object.get_rid())
 	var q := PhysicsRayQueryParameters3D.create(from, to, ledge_mask, exclude)
 	return get_world_3d().direct_space_state.intersect_ray(q)

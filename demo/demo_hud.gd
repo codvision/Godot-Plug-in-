@@ -17,11 +17,8 @@ func _process(_delta: float) -> void:
 	var p = NTUtil.player(self)
 	var st := "—"
 	var hidden := false
-	var target := ""
 	if p:
 		st = NTPlayer.State.keys()[p.state]
 		hidden = p.is_hidden
-		if p.interaction_target:
-			target = "  [E] " + p.interaction_target.name
-	_label.text = "Estado: %s   Escondido: %s%s\n" % [st, "SIM" if hidden else "não", target] \
-		+ "A/D andar · W/S profundidade · Shift correr · Ctrl agachar · Espaço pular/subir borda · E segurar/interagir"
+	_label.text = "Estado: %s   Escondido: %s\n" % [st, "SIM" if hidden else "não"] \
+		+ "A/D andar · W/S profundidade · Shift correr · Ctrl agachar · Espaço pular/subir borda"

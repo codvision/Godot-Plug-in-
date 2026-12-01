@@ -7,15 +7,7 @@ const RT := "res://addons/nightmare_toolkit/runtime/"
 const SCRIPTS := {
 	"player": RT + "player/nt_player.gd",
 	"camera": RT + "camera/nt_camera.gd",
-	"camera_zone": RT + "camera/nt_camera_zone.gd",
 	"enemy": RT + "enemy/nt_enemy.gd",
-	"hiding": RT + "world/nt_hiding_spot.gd",
-	"checkpoint": RT + "world/nt_checkpoint.gd",
-	"kill": RT + "world/nt_kill_zone.gd",
-	"trigger": RT + "world/nt_trigger.gd",
-	"interact": RT + "world/nt_interactable.gd",
-	"grab": RT + "world/nt_grabbable.gd",
-	"noise": RT + "world/nt_noise_on_impact.gd",
 	"behavior": RT + "behavior/nt_behavior_runner.gd",
 	"personagem": RT + "player/nt_personagem.gd",
 }
@@ -41,17 +33,8 @@ func _init() -> void:
 	grid.columns = 2
 	box.add_child(grid)
 	_btn(grid, "Character System", _create_personagem)
-	_btn(grid, "Jogador + Câmera", _create_player)
 	_btn(grid, "Inimigo + Patrulha", _create_enemy)
-	_btn(grid, "Zona de Câmera", _create_area.bind("camera_zone", "CameraZone", Vector3(6, 4, 4), Color(0.3, 0.7, 1, 0.15)))
-	_btn(grid, "Esconderijo", _create_area.bind("hiding", "HidingSpot", Vector3(1.5, 0.8, 1.2), Color(0.3, 1, 0.4, 0.2)))
-	_btn(grid, "Checkpoint", _create_checkpoint)
-	_btn(grid, "Zona Mortal", _create_area.bind("kill", "KillZone", Vector3(4, 1, 4), Color(1, 0.1, 0.1, 0.2)))
-	_btn(grid, "Gatilho (susto)", _create_area.bind("trigger", "Trigger", Vector3(2, 2, 2), Color(1, 0.6, 0.1, 0.2)))
-	_btn(grid, "Interagível", _create_area.bind("interact", "Interactable", Vector3(0.6, 0.6, 0.6), Color(0.8, 0.4, 1, 0.25)))
-	_btn(grid, "Caixa (arrastar)", _create_grabbable.bind(false))
-	_btn(grid, "Objeto (carregar)", _create_grabbable.bind(true))
-	_btn(grid, "Objeto barulhento", _create_noisy)
+	_btn(grid, "Câmera (CSCamera)", _create_camera)
 
 	_header(box, "Molde de Personagem")
 	_btn(box, "Novo Molde de Personagem...", _ask_mold_path)
@@ -116,17 +99,6 @@ func _scripted(base: Node, key: String, node_name: String) -> Node:
 	return base
 
 
-func _box_shape(size: Vector3, y_center := true) -> CollisionShape3D:
-	var cs := CollisionShape3D.new()
-	cs.name = "CollisionShape3D"
-	var s := BoxShape3D.new()
-	s.size = size
-	cs.shape = s
-	if y_center:
-		cs.position.y = size.y * 0.5
-	return cs
-
-
 func _capsule(radius: float, height: float) -> CollisionShape3D:
 	var cs := CollisionShape3D.new()
 	cs.name = "CollisionShape3D"
@@ -152,42 +124,17 @@ func _mesh(mesh: Mesh, color: Color, y := 0.0) -> MeshInstance3D:
 	return mi
 
 
-## Monta o corpo padrão do jogador (colisão + visual provisório) dentro de `p`.
-func _build_player_body(p: CharacterBody3D) -> Node3D:
-	var cs := _capsule(0.3, 1.2)
-	p.add_child(cs)
-	var visual := Node3D.new()
-	visual.name = "Visual"
-	p.add_child(visual)
-	var cap := CapsuleMesh.new()
-	cap.radius = 0.3
-	cap.height = 1.2
-	visual.add_child(_mesh(cap, Color(0.95, 0.75, 0.1), 0.6))
-	var nose := BoxMesh.new()
-	nose.size = Vector3(0.15, 0.15, 0.25)
-	var nm := _mesh(nose, Color(0.2, 0.2, 0.2), 0.95)
-	nm.name = "FacingMarker"
-	nm.position.z = -0.3
-	visual.add_child(nm)
-	p.set("visual_root", visual)
-	p.set("collision_shape", cs)
-	return visual
-
-
-func _create_player() -> void:
-	var p := _scripted(CharacterBody3D.new(), "player", "Player") as CharacterBody3D
-	_build_player_body(p)
-
-	var cam := _scripted(Camera3D.new(), "camera", "CSCamera") as Camera3D
-	cam.position = Vector3(0, 2.2, 7)
-	_commit([p, cam], "Criar jogador + câmera", func(): cam.set("target", p))
-
-
 ## Cria um CharacterSystem: ele se monta sozinho (via plugin) ao entrar na cena.
 func _create_personagem() -> void:
 	var p := _scripted(CharacterBody3D.new(), "personagem", "CharacterSystem")
 	_commit([p], "Criar personagem configurável")
 	_set_status("Personagem criado! Clique 2 vezes nele no painel Cena para abrir o Configurador.")
+
+
+func _create_camera() -> void:
+	var cam := _scripted(Camera3D.new(), "camera", "CSCamera") as Camera3D
+	_commit([cam], "Criar câmera")
+	_set_status("Câmera criada. Ela encontra o CharacterSystem sozinha ao rodar o jogo.")
 
 
 func _create_enemy() -> void:
@@ -207,61 +154,6 @@ func _create_enemy() -> void:
 	curve.add_point(Vector3(3, 0, 0))
 	path.curve = curve
 	_commit([e, path], "Criar inimigo", func(): e.set("patrol_path", path))
-
-
-func _create_area(key: String, node_name: String, size: Vector3, color: Color) -> void:
-	var a := _scripted(Area3D.new(), key, node_name) as Area3D
-	a.add_child(_box_shape(size))
-	if key == "hiding" or key == "interact":
-		var m := BoxMesh.new()
-		m.size = size
-		a.add_child(_mesh(m, color, size.y * 0.5))
-	_commit([a], "Criar " + node_name)
-
-
-func _create_checkpoint() -> void:
-	var a := _scripted(Area3D.new(), "checkpoint", "Checkpoint") as Area3D
-	a.add_child(_box_shape(Vector3(1, 2.5, 4)))
-	var spawn := Marker3D.new()
-	spawn.name = "SpawnPoint"
-	a.add_child(spawn)
-	a.set("spawn_point", spawn)
-	_commit([a], "Criar checkpoint")
-
-
-func _create_grabbable(carry: bool) -> void:
-	var size := Vector3(0.25, 0.25, 0.25) if carry else Vector3(0.9, 0.9, 0.9)
-	var b := _scripted(RigidBody3D.new(), "grab", "Carryable" if carry else "Crate") as RigidBody3D
-	b.mass = 1.0 if carry else 15.0
-	b.add_child(_box_shape(size))
-	var m := BoxMesh.new()
-	m.size = size
-	b.add_child(_mesh(m, Color(0.55, 0.4, 0.25), size.y * 0.5))
-	b.set("mode", 1 if carry else 0)
-	b.set("speed_scale", 0.85 if carry else 0.5)
-	_commit([b], "Criar objeto agarrável")
-
-
-func _create_noisy() -> void:
-	var b := RigidBody3D.new()
-	b.name = "NoisyBottle"
-	b.mass = 0.5
-	var cs := CollisionShape3D.new()
-	cs.name = "CollisionShape3D"
-	var s := CylinderShape3D.new()
-	s.radius = 0.08
-	s.height = 0.35
-	cs.shape = s
-	cs.position.y = 0.175
-	b.add_child(cs)
-	var m := CylinderMesh.new()
-	m.top_radius = 0.05
-	m.bottom_radius = 0.08
-	m.height = 0.35
-	b.add_child(_mesh(m, Color(0.2, 0.5, 0.3), 0.175))
-	var n := _scripted(Node.new(), "noise", "NoiseOnImpact")
-	b.add_child(n)
-	_commit([b], "Criar objeto barulhento")
 
 
 func _commit(nodes: Array, label: String, after_add: Callable = Callable()) -> void:
@@ -479,10 +371,10 @@ func validate_scene() -> void:
 	var has_nav := all.any(func(n): return n is NavigationRegion3D)
 
 	if players.is_empty():
-		_add(Level.WARN, "Cena sem NTPlayer (ok se for uma sala instanciada).", null)
+		_add(Level.WARN, "Cena sem CharacterSystem (ok se for uma sala instanciada).", null)
 	elif players.size() > 1:
 		for p in players:
-			_add(Level.ERROR, "Mais de um NTPlayer na cena.", p)
+			_add(Level.ERROR, "Mais de um CharacterSystem na cena.", p)
 	if cams.size() > 1:
 		for c in cams:
 			_add(Level.WARN, "Mais de uma CSCamera na cena (o molde já traz câmera própria?).", c)
@@ -491,43 +383,18 @@ func validate_scene() -> void:
 			_add(Level.WARN, "Comportamento sem grafo: selecione-o e crie um no painel inferior.", n)
 	if not players.is_empty() and cams.is_empty():
 		_add(Level.WARN, "Sem CSCamera: o jogador não terá câmera de acompanhamento.", null)
-	if not players.is_empty() and not all.any(func(n): return n is NTCheckpoint):
-		_add(Level.INFO, "Nenhum checkpoint: o respawn será no ponto inicial.", null)
 	if not all.any(func(n): return n is WorldEnvironment):
 		_add(Level.INFO, "Sem WorldEnvironment: considere névoa volumétrica para o clima.", null)
 
 	for p in players:
 		if p.get("collision_shape") == null and not p.get_children().any(func(c): return c is CollisionShape3D):
-			_add(Level.ERROR, "NTPlayer sem CollisionShape3D.", p)
+			_add(Level.ERROR, "Personagem sem CollisionShape3D.", p)
 
 	for e in enemies:
 		if e.get("use_navigation") and not has_nav:
 			_add(Level.WARN, "Inimigo usa navegação mas não há NavigationRegion3D (vai andar em linha reta).", e)
 		if e.get("start_state") == NTEnemy.State.PATROL and e.get("patrol_path") == null:
 			_add(Level.WARN, "Inimigo em PATROL sem patrol_path: ficará parado.", e)
-
-	for n in all:
-		if n is Area3D and (n is NTCameraZone or n is NTHidingSpot or n is NTCheckpoint or n is NTKillZone or n is NTTrigger or n is NTInteractable):
-			if not _has_shape(n):
-				_add(Level.ERROR, "%s sem CollisionShape3D com shape." % n.get_script().get_global_name(), n)
-			elif not (n is NTInteractable):
-				for p in players:
-					if (n as Area3D).collision_mask & (p as CollisionObject3D).collision_layer == 0:
-						_add(Level.ERROR, "Collision mask não inclui a layer do jogador: não vai detectá-lo.", n)
-		if n is NTInteractable and n.get("animation_name") != &"" and n.get("animation_player") == null:
-			_add(Level.WARN, "animation_name definido mas sem animation_player.", n)
-		if n is NTTrigger and n.get("target_method") != &"" and n.get("target_node") == null:
-			_add(Level.WARN, "target_method definido mas sem target_node.", n)
-		if n is NTGrabbable and not _has_shape(n):
-			_add(Level.ERROR, "NTGrabbable sem CollisionShape3D.", n)
-
-	var ids := {}
-	for n in all:
-		if n is NTCheckpoint:
-			var id: StringName = n.get("checkpoint_id")
-			if id != &"" and ids.has(id):
-				_add(Level.ERROR, "checkpoint_id duplicado: %s" % id, n)
-			ids[id] = true
 
 	if _report.item_count == 0:
 		_add(Level.OK, "Tudo certo! Nenhum problema encontrado.", null)
@@ -557,13 +424,6 @@ func _on_report_activated(idx: int) -> void:
 		EditorInterface.get_selection().clear()
 		EditorInterface.get_selection().add_node(n)
 		EditorInterface.edit_node(n)
-
-
-func _has_shape(n: Node) -> bool:
-	for c in n.get_children():
-		if (c is CollisionShape3D and c.shape != null) or c is CollisionPolygon3D:
-			return true
-	return false
 
 
 func _collect(n: Node, out: Array[Node]) -> void:

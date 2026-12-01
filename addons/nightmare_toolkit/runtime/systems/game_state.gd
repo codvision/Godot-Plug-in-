@@ -1,5 +1,5 @@
 extends Node
-## Autoload "NTGame": morte, respawn em checkpoint, flags de progresso,
+## Autoload "NTGame": morte, ponto de renascimento, flags de progresso,
 ## fade de tela e save/load simples em JSON.
 
 signal checkpoint_reached(id: StringName)
@@ -97,17 +97,22 @@ func _teleport(t: Transform3D) -> void:
 
 # --- Checkpoints -------------------------------------------------------------
 
-func reach_checkpoint(checkpoint) -> void:
-	var id: StringName = checkpoint.get("checkpoint_id")
-	if id == current_checkpoint_id and _has_checkpoint:
-		return
+## Define onde o personagem renasce ao morrer.
+func set_respawn_point(t: Transform3D, id: StringName = &"") -> void:
 	current_checkpoint_id = id
 	_has_checkpoint = true
-	if checkpoint.has_method("get_spawn_transform"):
-		_checkpoint_transform = checkpoint.call("get_spawn_transform")
-	else:
-		_checkpoint_transform = checkpoint.global_transform
+	_checkpoint_transform = t
 	checkpoint_reached.emit(id)
+
+
+## Usa a posição de um nó como ponto de renascimento.
+func reach_checkpoint(checkpoint: Node3D) -> void:
+	var raw = checkpoint.get("checkpoint_id")
+	var id := StringName(str(raw)) if raw != null else StringName(str(checkpoint.name))
+	if id == current_checkpoint_id and _has_checkpoint:
+		return
+	var t: Transform3D = checkpoint.call("get_spawn_transform") if checkpoint.has_method("get_spawn_transform") else checkpoint.global_transform
+	set_respawn_point(t, id)
 
 
 func find_checkpoint(id: StringName) -> Node3D:

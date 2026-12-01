@@ -221,8 +221,6 @@ func _check_condition(p: Dictionary) -> bool:
 			return bool(c.get("is_hidden"))
 		"está correndo":
 			return _state_name(int(c.get("state") if c.get("state") != null else -1)) == "RUN"
-		"está segurando objeto":
-			return c.get("held_object") != null
 		"estado é":
 			var st = c.get("state")
 			return st != null and _state_name(int(st)) == str(p.get("valor", "")).strip_edges().to_upper()
@@ -290,6 +288,20 @@ func _do_action(type: String, p: Dictionary) -> void:
 			var t := _target(str(p.get("alvo", "")))
 			if t is Node3D:
 				get_tree().call_group(NTUtil.GROUP_CAMERA, "focus_on", t, float(p.get("duracao", 2.0)), float(p.get("forca", 1.0)))
+		"camera_framing":
+			get_tree().call_group(NTUtil.GROUP_CAMERA, "set_framing",
+				NTBehaviorLibrary.parse_vector3(p.get("distancia", "0, 1.5, 5")),
+				NTBehaviorLibrary.parse_vector3(p.get("olhar", "0, 0.6, 0")),
+				float(p.get("fov", 0.0)), float(p.get("velocidade", 1.5)))
+		"camera_framing_reset":
+			get_tree().call_group(NTUtil.GROUP_CAMERA, "reset_framing", float(p.get("velocidade", 1.5)))
+		"set_respawn":
+			var g = NTUtil.game(self)
+			if g and c is Node3D:
+				g.set_respawn_point((c as Node3D).global_transform, StringName(str(c.name)))
+				var slot := int(p.get("salvar_jogo", -1))
+				if slot >= 0:
+					g.save_game(slot)
 		"camera_release":
 			get_tree().call_group(NTUtil.GROUP_CAMERA, "release_focus")
 		"camera_shake_toggle":
