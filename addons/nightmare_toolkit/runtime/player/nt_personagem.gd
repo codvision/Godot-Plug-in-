@@ -91,6 +91,22 @@ enum State { IDLE, WALK, RUN, CROUCH, AIR, HANG, CLIMB, DEAD }
 ## Off: only the Behavior Graph moves it (Add Movement Input, Jump, Set Running...).
 @export var use_builtin_input := true
 
+@export_group("Push & Pull")
+## Walking against a wall/object counts as pushing (animation condition "Pushing").
+@export var can_push := true
+## Pushed RigidBody3D objects receive a force.
+@export var push_rigid_bodies := true
+@export var push_force := 60.0
+## Holding the grab action with an object in front and walking backwards pulls it.
+@export var can_pull := true
+## Input action held to grab/pull (when built-in input is on).
+@export var grab_action := "nt_interact"
+## How far in front of the character an object can be grabbed.
+@export var grab_reach := 0.7
+## Speed multiplier while pushing or pulling.
+@export_range(0.05, 1.0) var push_pull_speed_scale := 0.55
+@export_flags_3d_physics var grab_mask := 0xFFFFFFFF
+
 @export_group("Animation States")
 ## List of animation states. The first one (top to bottom) whose condition is
 ## true is the one that plays. Edit it in the Animation Editor.
@@ -128,6 +144,14 @@ var _ext_move := Vector3.ZERO       # movement input from the graph, used this f
 var _ext_move_next := Vector3.ZERO  # accumulated for the next frame
 var _graph_run := false
 var _graph_crouch := false
+var _graph_grab := false
+## True while walking against a wall/object.
+var is_pushing := false
+## True while pulling a grabbed object (walking backwards).
+var is_pulling := false
+## Object currently grabbed (holding the grab action).
+var grabbed_object: Node3D
+var _grab_facing := Vector3.ZERO
 var _last_fall_speed := 0.0
 var _sound_players := {}
 var current_anim_state: CSAnimState
@@ -210,6 +234,7 @@ func _physics_process(delta: float) -> void:
 
 	move_and_slide()
 	_process_landing()
+	_update_push_pull(input_dir)
 	_update_facing(input_dir, delta)
 	_process_footsteps(delta, input_dir)
 
@@ -282,6 +307,8 @@ func _current_speed() -> float:
 		s = crouch_speed
 	elif _wants_run():
 		s = run_speed
+	if is_pushing or is_pulling:
+		s *= push_pull_speed_scale
 	return s
 
 
@@ -305,6 +332,9 @@ func _update_facing(input_dir: Vector3, delta: float) -> void:
 	var flat_input := NTUtil.flat(input_dir)
 	_turning = false
 	_moving_depth = false
+	if grabbed_object and _grab_facing != Vector3.ZERO:
+		facing = _grab_facing  # holding an object: keep facing it
+		flat_input = Vector3.ZERO
 	if flat_input.length() > 0.1:
 		var fwd_axis := NTUtil.flat(world_forward).normalized()
 		var right_axis := NTUtil.flat(world_right).normalized()
@@ -582,6 +612,80 @@ func is_running() -> bool:
 	return state == State.RUN
 
 
+# --- Push & pull -------------------------------------------------------------
+
+func _wants_grab() -> bool:
+	if not can_pull or not input_enabled:
+		return false
+	if _graph_grab:
+		return true
+	return use_builtin_input and InputMap.has_action(grab_action) and Input.is_action_pressed(grab_action)
+
+
+func _update_push_pull(input_dir: Vector3) -> void:
+	is_pushing = false
+	is_pulling = false
+	var moving := NTUtil.flat(input_dir).length() > 0.1
+	# Grab: hold the grab action with an object right in front.
+	if _wants_grab() and is_on_floor() and state != State.HANG and state != State.CLIMB:
+		if grabbed_object == null or not is_instance_valid(grabbed_object):
+			grabbed_object = _find_grab_target()
+			_grab_facing = NTUtil.flat(facing).normalized() if grabbed_object else Vector3.ZERO
+	else:
+		grabbed_object = null
+		_grab_facing = Vector3.ZERO
+	if not is_on_floor() or not moving:
+		return
+	var dir := NTUtil.flat(input_dir).normalized()
+	if grabbed_object:
+		var toward := dir.dot(_grab_facing)
+		if toward < -0.3:
+			is_pulling = true
+		elif toward > 0.3:
+			is_pushing = true
+		if grabbed_object is RigidBody3D:
+			var rb := grabbed_object as RigidBody3D
+			rb.sleeping = false
+			rb.linear_velocity = Vector3(velocity.x, rb.linear_velocity.y, velocity.z)
+		return
+	if not can_push:
+		return
+	for i in get_slide_collision_count():
+		var col := get_slide_collision(i)
+		var n := col.get_normal()
+		if absf(n.y) > 0.3:
+			continue
+		var into := -NTUtil.flat(n).normalized()
+		if dir.dot(into) > 0.5:
+			is_pushing = true
+			var body = col.get_collider()
+			if push_rigid_bodies and body is RigidBody3D:
+				(body as RigidBody3D).apply_central_force(into * push_force)
+			break
+
+
+func _find_grab_target() -> Node3D:
+	var from := global_position + Vector3.UP * 0.5
+	var to := from + NTUtil.flat(facing).normalized() * (body_radius + grab_reach)
+	var excl: Array[RID] = [get_rid()]
+	var q := PhysicsRayQueryParameters3D.create(from, to, grab_mask, excl)
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if hit.is_empty():
+		return null
+	return hit.collider as Node3D
+
+
+## Graph-controlled grab (like holding the grab button).
+func set_grabbing(on: bool) -> void:
+	_graph_grab = on
+
+
+func release_grab() -> void:
+	_graph_grab = false
+	grabbed_object = null
+	_grab_facing = Vector3.ZERO
+
+
 # --- Life / death ------------------------------------------------------------
 
 func _kill(reason: StringName) -> void:
@@ -596,11 +700,13 @@ func _kill(reason: StringName) -> void:
 func die() -> void:
 	if state == State.DEAD:
 		return
+	release_grab()
 	_set_state(State.DEAD)
 	died.emit()
 
 
 func respawn_at(t: Transform3D) -> void:
+	release_grab()
 	global_transform = t
 	velocity = Vector3.ZERO
 	_hide_sources.clear()
@@ -688,6 +794,12 @@ func _anim_condition(st: CSAnimState) -> bool:
 			return state == State.CLIMB
 		"hidden":
 			return is_hidden
+		"push":
+			return is_pushing
+		"pull":
+			return is_pulling
+		"grab":
+			return grabbed_object != null and not is_pushing and not is_pulling
 		"dead":
 			return state == State.DEAD
 		"manual":

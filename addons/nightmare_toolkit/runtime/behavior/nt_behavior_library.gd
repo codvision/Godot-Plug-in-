@@ -373,6 +373,11 @@ const NODES := {
 		"out": [["axis_x", "Axis X (right +)", "float"], ["axis_y", "Axis Y (forward +)", "float"], ["direction", "World Direction", "vector3"]]},
 	"is_moving": {"title": "Is Moving", "cat": "Movement", "kind": "pure", "out": [["r", "", "bool"]]},
 	"is_running": {"title": "Is Running", "cat": "Movement", "kind": "pure", "out": [["r", "", "bool"]]},
+	"is_pushing": {"title": "Is Pushing", "cat": "Movement", "kind": "pure", "out": [["r", "", "bool"]]},
+	"is_pulling": {"title": "Is Pulling", "cat": "Movement", "kind": "pure", "out": [["r", "", "bool"]]},
+	"get_grabbed_object": {"title": "Get Grabbed Object", "cat": "Movement", "kind": "pure", "out": [["r", "Object", "object"]]},
+	"set_grabbing": {"title": "Set Grabbing", "cat": "Movement", "kind": "exec",
+		"in": [["grabbing", "Grabbing", "bool", true]], "out": [THEN]},
 	"get_facing": {"title": "Get Facing Direction", "cat": "Movement", "kind": "pure", "out": [["r", "Facing", "vector3"]]},
 
 	# ============================== ANIMATION ==============================
@@ -509,6 +514,9 @@ const DESCRIPTIONS := {
 	"set_builtin_input": "Off: keyboard/gamepad stop moving the character automatically, so the graph is in full control.",
 	"set_gravity": "Changes the gravity multipliers (going up / falling).",
 	"get_move_input": "Movement axes of keyboard/gamepad right now.",
+	"is_pushing": "True while walking against a wall or object.",
+	"is_pulling": "True while pulling a grabbed object (walking backwards).",
+	"set_grabbing": "Grabs the object in front (like holding the grab button). Walk backwards to pull.",
 	"is_action_pressed": "True while the input action is held down.",
 	"set_hidden": "Makes the character hidden (enemies can't see it) or visible.",
 	"set_position": "Moves the character instantly to a location.",

@@ -59,6 +59,14 @@ const FIELDS := [
 		["walk_step_interval", "Walk step interval (s)", 0.1, 2.0, 0.05],
 		["run_step_interval", "Run step interval (s)", 0.1, 2.0, 0.05],
 	]],
+	["Push & Pull", [
+		["can_push", "Can push"],
+		["push_rigid_bodies", "Push physics objects"],
+		["push_force", "Push force", 0.0, 500.0, 1.0],
+		["can_pull", "Can grab & pull"],
+		["grab_reach", "Grab reach", 0.1, 3.0, 0.05],
+		["push_pull_speed_scale", "Speed while pushing/pulling", 0.05, 1.0, 0.05],
+	]],
 	["Controls", [
 		["input_enabled", "Input enabled at start"],
 		["use_builtin_input", "Built-in keyboard/gamepad movement"],
@@ -90,6 +98,8 @@ const TIPS := {
 	"crouch_height_scale": "Fraction of normal height while crouching (0.6 = 60%).",
 	"ledge_max_height": "How high above the feet the character can grab.",
 	"hang_offset": "Distance between feet and ledge while hanging.",
+	"can_pull": "Hold the grab button (E) with an object in front and walk backwards to pull it.",
+	"push_rigid_bodies": "RigidBody3D objects you walk into get pushed.",
 	"use_builtin_input": "On: keyboard/gamepad move the character automatically. Off: only the Behavior Graph moves it (Add Movement Input, Jump, Set Running...).",
 	"camera_relative": "On: 'right' is the camera's right. Off: world X axis (better for side-view cameras).",
 	"shake_enabled": "Off: this camera never shakes (scares, enemies, triggers).",

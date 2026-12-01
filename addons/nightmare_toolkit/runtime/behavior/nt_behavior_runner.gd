@@ -601,6 +601,12 @@ func _eval_inner(id: String, port: int) -> Variant:
 			return c != null and c.has_method("is_moving") and bool(c.call("is_moving"))
 		"is_running":
 			return c != null and c.has_method("is_running") and bool(c.call("is_running"))
+		"is_pushing":
+			return c != null and bool(c.get("is_pushing"))
+		"is_pulling":
+			return c != null and bool(c.get("is_pulling"))
+		"get_grabbed_object":
+			return c.get("grabbed_object") if c else null
 		"get_facing":
 			var f = c.get("facing") if c else null
 			return f if f is Vector3 else Vector3.FORWARD
@@ -660,6 +666,9 @@ func _do_action(id: String, type: String, p: Dictionary) -> Dictionary:
 		"face_direction":
 			if c and c.has_method("face_direction"):
 				c.call("face_direction", _in(id, "direction"), bool(_in(id, "instant")))
+		"set_grabbing":
+			if c and c.has_method("set_grabbing"):
+				c.call("set_grabbing", bool(_in(id, "grabbing")))
 		"set_builtin_input":
 			if c and "use_builtin_input" in c:
 				c.set("use_builtin_input", bool(_in(id, "enabled")))

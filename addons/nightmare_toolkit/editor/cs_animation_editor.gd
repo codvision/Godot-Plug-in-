@@ -428,9 +428,15 @@ func _create_default_states() -> void:
 	var defaults := [
 		["Dead", "dead", false], ["Hanging", "hang", true], ["Climbing Ledge", "climb", false],
 		["Landing", "land", false], ["Jumping", "jump_up", false], ["Falling", "fall", true],
+		["Pulling", "pull", true], ["Pushing", "push", true], ["Grabbing", "grab", true],
 		["Crouch Walk", "crouch_walk", true], ["Crouch Idle", "crouch_idle", true],
 		["Turning", "turn", false], ["Running", "run", true], ["Walking", "walk", true], ["Idle", "idle", true],
 	]
+	# Priority order of the default conditions (states missing from the list are
+	# inserted in the right place, e.g. Pushing above Walking).
+	var order := {}
+	for i in defaults.size():
+		order[defaults[i][1]] = i
 	var added := 0
 	for d in defaults:
 		if existing.has(d[1]):
@@ -438,7 +444,14 @@ func _create_default_states() -> void:
 		var st := CSAnimState.create(d[0], d[1], CSAnimState.guess_animation(d[1], anims), d[2])
 		if d[1] == "land" or d[1] == "climb":
 			st.play_to_end = true
-		arr.append(st)
+		var my_order: int = order[d[1]]
+		var at := arr.size()
+		for j in arr.size():
+			var other: int = order.get(arr[j].condition, -1)
+			if other > my_order or arr[j].condition == "always":
+				at = j
+				break
+		arr.insert(at, st)
 		added += 1
 	if added == 0:
 		_status.text = "The default states already exist."

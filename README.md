@@ -36,6 +36,11 @@ Everything else in the plugin supports these three: visual scripting (Behavior G
 - Jumps with coyote time and jump buffer, with heavier falls.
 - **Ledge grab** and climb.
 - **Noise** on footsteps and landings, which `NTEnemy` can hear.
+- **Push & pull:**
+  - Walking against a wall or object counts as **pushing**, and RigidBody3D objects get pushed.
+  - Holding **E** (`nt_interact`) with an object in front **grabs** it.
+  - Walking backwards while grabbing **pulls** the object, which comes along. Walking forward while grabbing pushes it.
+  - Settings are in Configurator → Character → Push & Pull.
 - Can be **hidden** from enemies: `set_hide_source(source, true)` or the **Set Hidden** node.
 - Optional fall death.
 - Footstep/jump/land/death sounds.
@@ -61,7 +66,7 @@ Top bar: Undo/Redo, Save Scene, ▶ Play Scene, 🎞 Animations & Sockets.
 **Animation States:** add as many as you want. Each state has:
 - a **name** (e.g. "Pull Object");
 - an **animation**;
-- **when to play**: Idle, Walking, Running, Walking in depth, Turning, Crouch idle/walk, Jumping, Falling, Landing, Hanging, Climbing, Hidden, Dead, Always, **Manual** (from graph/code) or **Graph Variable is true**;
+- **when to play**: Idle, Walking, Running, Walking in depth, Turning, Crouch idle/walk, Jumping, Falling, Landing, Hanging, Climbing, Hidden, **Pushing**, **Pulling**, **Grabbing**, Dead, Always, **Manual** (from graph/code) or **Graph Variable is true**;
 - **loop**, **speed**, **blend time** and **play to end**.
 
 **The list order is the priority**: the first state whose condition is true plays.
@@ -126,7 +131,7 @@ Open it from the **Behavior** bottom panel or the Configurator tab.
 | **Arrays** | Make Array, Length, Get, Contains, Add, Remove, Clear |
 | **Text** | Append, To String, To Name, To Text, Format Text |
 | **Character** | Self, Get Velocity/Speed/Location/Rotation/Transform, Is On Floor/Falling/Crouching/Hidden, Get Character State, Is Input Action Pressed, Set Location, Set Transform, Set Hidden, Set Input Enabled, Set Respawn Point, Kill Character |
-| **Movement** | **Input Axis Move** (event with Axis X/Y and World Direction), **Add Movement Input**, Add Movement Input (Axes), **Jump**, Launch Jump (Force), **Set Running**, **Set Crouching**, **Launch Character**, Set Velocity, Stop Movement Immediately, Face Direction, Set Speeds, Set Gravity Scale, **Set Built-in Input Enabled**, Get Movement Input, Is Moving, Is Running, Get Facing Direction |
+| **Movement** | **Input Axis Move** (event with Axis X/Y and World Direction), **Add Movement Input**, Add Movement Input (Axes), **Jump**, Launch Jump (Force), **Set Running**, **Set Crouching**, **Launch Character**, Set Velocity, Stop Movement Immediately, Face Direction, Set Speeds, Set Gravity Scale, **Set Built-in Input Enabled**, Get Movement Input, Is Moving, Is Running, **Is Pushing**, **Is Pulling**, Get Grabbed Object, **Set Grabbing**, Get Facing Direction |
 | **Animation** | Event Update Animation, On Animation State Changed, Get Animation State, Play/Stop Animation State, Play Animation, Set Animation Play Rate, Attach to/Detach from Socket |
 | **Camera** | Camera Shake, Set Camera Shake Enabled, Stop Camera Shake, Camera Focus On, Camera Release Focus, Set/Reset Camera Framing |
 | **Effects** | Print String, Make Noise, Play Sound, Spawn Scene |
