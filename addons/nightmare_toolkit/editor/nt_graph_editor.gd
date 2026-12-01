@@ -1,12 +1,19 @@
 @tool
 extends VBoxContainer
-## Editor visual de NTBehaviorGraph (painel "Comportamento" e aba do Configurador).
-## Blocos ligados por fios: Eventos (vermelho) -> Fluxo (cinza) -> Ações (azul).
-## Recursos: busca de blocos, arrastar fio para o vazio cria bloco já ligado,
-## copiar/colar/duplicar, desfazer (Ctrl+Z), avisos de blocos soltos,
-## variáveis, notas e blocos acendendo ao vivo enquanto o jogo roda.
+## Visual editor for NTBehaviorGraph ("Behavior" bottom panel and Configurator tab).
+## White wires = execution. Colored wires = data, colored by type:
+## Boolean red, Byte dark green, Integer cyan, Float light green, Name lilac,
+## String magenta, Text pink, Vector yellow, Rotator purple, Transform orange,
+## Object light blue. Unconnected data inputs show an editable default value.
 
-const HELP := "Clique direito ou arraste um fio para o vazio: novo bloco  ·  Delete: apagar  ·  Ctrl+C/V: copiar/colar  ·  Ctrl+D: duplicar  ·  Ctrl+Z: desfazer"
+const HELP := "Right click or drag a wire into empty space: add node  ·  Delete: remove  ·  Ctrl+C/V: copy/paste  ·  Ctrl+D: duplicate  ·  Ctrl+Z: undo"
+
+## Pins whose text value gets a dropdown (node_type:pin -> list kind).
+const PIN_HINTS := {
+	"anim_play_state:nome": "animstate", "anim_stop_state:nome": "animstate",
+	"socket_attach:socket": "socket", "socket_detach:socket": "socket", "play_anim:animacao": "anim",
+}
+const VAR_NODE_TYPES := ["get_var", "set_var", "add_var", "array_add", "array_remove", "array_clear"]
 
 static var _instances: Array = []
 static var _clipboard: Dictionary = {}
@@ -15,56 +22,64 @@ var plugin  # EditorPlugin
 
 var _graph: NTBehaviorGraph
 var _runner: Node
-var _model := {}  # id -> Dictionary (cópia editável)
+var _model := {}        # id -> Dictionary (editable copy)
+var _vars := {}         # name -> default value
+var _var_types := {}    # name -> type
 var _loading := false
 var _pending_pos := Vector2.ZERO
-var _pending_from := ""
-var _pending_from_port := -1
+var _pending_node := ""
+var _pending_port := -1
+var _pending_dir := ""  # "" | "from_output" | "from_input"
+var _pending_type := ""
 var _param_dirty := false
 var _live_until := 0
 
 var _title: Label
 var _live_label: Label
+var _status: Label
 var _ge: GraphEdit
+var _split: HSplitContainer
 var _empty: CenterContainer
 var _empty_label: Label
 var _create_btn: Button
 var _open_btn: Button
 var _add_btn: Button
-var _vars_btn: Button
 var _fit_btn: Button
 var _save_as_btn: Button
+var _vars_list: ItemList
 var _search_popup: PopupPanel
 var _search_edit: LineEdit
 var _search_tree: Tree
 var _save_timer: Timer
 var _file_dialog: EditorFileDialog
 var _file_mode := ""
-var _vars_dialog: AcceptDialog
-var _vars_box: VBoxContainer
+var _var_dialog: ConfirmationDialog
+var _var_name_edit: LineEdit
+var _var_type_opt: OptionButton
+var _var_default_edit: LineEdit
+var _var_editing := ""
 
 
 func _init() -> void:
-	name = "Comportamento"
-	custom_minimum_size = Vector2(0, 320)
+	name = "Behavior"
+	custom_minimum_size = Vector2(0, 340)
 
 	var bar := HBoxContainer.new()
 	add_child(bar)
 	_title = Label.new()
-	_title.text = "Nenhum grafo aberto"
+	_title.text = "No graph open"
 	_title.clip_text = true
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bar.add_child(_title)
 	_live_label = Label.new()
-	_live_label.text = "● AO VIVO"
+	_live_label.text = "● LIVE"
 	_live_label.modulate = Color(1, 0.35, 0.3)
 	_live_label.visible = false
-	_live_label.tooltip_text = "O jogo está rodando: os blocos acendem quando executam."
+	_live_label.tooltip_text = "The game is running: nodes light up when they execute."
 	bar.add_child(_live_label)
-	_add_btn = _bar_button(bar, "+ Adicionar Bloco", _open_search_from_toolbar, "Abre a lista de blocos (também: clique direito no fundo)")
-	_vars_btn = _bar_button(bar, "Variáveis", _open_vars, "Variáveis deste grafo (ex.: vida, contador)")
-	_fit_btn = _bar_button(bar, "Ver tudo", _fit_view, "Enquadra todos os blocos na tela")
-	_save_as_btn = _bar_button(bar, "Salvar como arquivo...", _ask_file.bind("save"), "Salva o grafo num .tres para reutilizar em outros personagens")
+	_add_btn = _bar_button(bar, "+ Add Node", _open_search_from_toolbar, "Opens the node list (also: right click on the background)")
+	_fit_btn = _bar_button(bar, "Frame All", _fit_view, "Fits all nodes on screen")
+	_save_as_btn = _bar_button(bar, "Save As File...", _ask_file.bind("save"), "Saves the graph as a .tres to reuse in other characters")
 
 	var help := Label.new()
 	help.text = HELP
@@ -80,33 +95,46 @@ func _init() -> void:
 	_empty.add_child(ebox)
 	_empty_label = Label.new()
 	_empty_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_empty_label.text = "Selecione um nó \"Comportamento\" (NTBehaviorRunner) na cena\nou abra o Configurador de um CharacterSystem."
+	_empty_label.text = "Select a \"Behavior\" node (NTBehaviorRunner) in the scene\nor open the Configurator of a CharacterSystem."
 	ebox.add_child(_empty_label)
 	_create_btn = Button.new()
-	_create_btn.text = "Criar grafo novo (com exemplos)"
+	_create_btn.text = "Create new graph (with examples)"
 	_create_btn.pressed.connect(_create_graph_for_runner)
 	ebox.add_child(_create_btn)
 	_open_btn = Button.new()
-	_open_btn.text = "Usar um grafo salvo (.tres)..."
+	_open_btn.text = "Use a saved graph (.tres)..."
 	_open_btn.pressed.connect(_ask_file.bind("open"))
 	ebox.add_child(_open_btn)
 
+	_split = HSplitContainer.new()
+	_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	add_child(_split)
+	_split.add_child(_build_vars_panel())
+
 	_ge = GraphEdit.new()
-	_ge.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_ge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_ge.right_disconnects = true
 	_ge.minimap_enabled = true
 	_ge.connection_request.connect(_on_connect)
 	_ge.disconnection_request.connect(_on_disconnect)
 	_ge.connection_to_empty.connect(_on_connection_to_empty)
+	_ge.connection_from_empty.connect(_on_connection_from_empty)
 	_ge.delete_nodes_request.connect(_on_delete)
 	_ge.duplicate_nodes_request.connect(_on_duplicate)
 	_ge.copy_nodes_request.connect(_on_copy)
 	_ge.paste_nodes_request.connect(_on_paste)
 	_ge.popup_request.connect(_on_popup)
 	_ge.end_node_move.connect(_on_nodes_moved)
-	add_child(_ge)
+	_split.add_child(_ge)
+	_register_connection_types()
+
+	_status = Label.new()
+	_status.modulate = Color(1, 1, 1, 0.65)
+	_status.clip_text = true
+	add_child(_status)
 
 	_build_search_popup()
+	_build_var_dialog()
 
 	_save_timer = Timer.new()
 	_save_timer.one_shot = true
@@ -140,7 +168,16 @@ func _bar_button(bar: Control, text: String, cb: Callable, tip: String) -> Butto
 	return b
 
 
-# --- Abrir -------------------------------------------------------------------
+## Tells GraphEdit which different pin types may connect (numbers, to-text...).
+func _register_connection_types() -> void:
+	var types: Array = NTBehaviorLibrary.TYPE_IDS.keys()
+	for a in types:
+		for b in types:
+			if a != b and NTBehaviorLibrary.can_connect(a, b):
+				_ge.add_valid_connection_type(NTBehaviorLibrary.type_id(a), NTBehaviorLibrary.type_id(b))
+
+
+# --- Open --------------------------------------------------------------------
 
 func edit_runner(runner: Node) -> void:
 	_flush()
@@ -167,7 +204,14 @@ func _open(graph: NTBehaviorGraph) -> void:
 	_loading = true
 	_clear_graph_edit()
 	_model.clear()
+	_vars = {}
+	_var_types = {}
 	if _graph:
+		_vars = _graph.variables.duplicate(true)
+		_var_types = _graph.variable_types.duplicate(true)
+		for k in _vars:
+			if not _var_types.has(k):
+				_var_types[k] = _guess_type(_vars[k])
 		for d in _graph.nodes:
 			var copy: Dictionary = d.duplicate(true)
 			var id: String = str(copy.get("id", ""))
@@ -184,7 +228,8 @@ func _open(graph: NTBehaviorGraph) -> void:
 				_ge.connect_node(StringName(from), int(c.get("from_port", 0)), StringName(to), int(c.get("to_port", 0)))
 	_loading = false
 	_refresh_visibility()
-	_update_warnings()
+	_refresh_vars_list()
+	_after_structure_change()
 	if same:
 		_ge.zoom = keep_zoom
 		_ge.scroll_offset = keep_scroll
@@ -199,23 +244,22 @@ func _reload_if(g: NTBehaviorGraph) -> void:
 
 func _refresh_visibility() -> void:
 	var has := _graph != null
-	_ge.visible = has
+	_split.visible = has
 	_empty.visible = not has
-	for b in [_add_btn, _vars_btn, _fit_btn, _save_as_btn]:
+	for b in [_add_btn, _fit_btn, _save_as_btn]:
 		b.disabled = not has
 	var runner_ok := _runner != null and is_instance_valid(_runner)
 	_create_btn.visible = runner_ok and not has
 	_open_btn.visible = runner_ok and not has
 	if has:
-		var owner_name := String(_runner.name) if runner_ok else "recurso"
-		var file := _graph.resource_path if _graph.resource_path != "" and not _graph.resource_path.contains("::") else "embutido na cena"
-		_title.text = "Grafo de Comportamento — %s (%s)" % [owner_name, file]
-		_vars_btn.text = "Variáveis (%d)" % _graph.variables.size()
+		var owner_name := String(_runner.name) if runner_ok else "resource"
+		var file := _graph.resource_path if _graph.resource_path != "" and not _graph.resource_path.contains("::") else "embedded in scene"
+		_title.text = "Behavior Graph — %s (%s)" % [owner_name, file]
 	elif runner_ok:
-		_title.text = "%s não tem grafo ainda" % _runner.name
-		_empty_label.text = "Este nó Comportamento ainda não tem um grafo."
+		_title.text = "%s has no graph yet" % _runner.name
+		_empty_label.text = "This Behavior node has no graph yet."
 	else:
-		_title.text = "Nenhum grafo aberto"
+		_title.text = "No graph open"
 
 
 func _clear_graph_edit() -> void:
@@ -226,7 +270,51 @@ func _clear_graph_edit() -> void:
 			c.queue_free()
 
 
-# --- Blocos ------------------------------------------------------------------
+func _guess_type(v: Variant) -> String:
+	match typeof(v):
+		TYPE_BOOL:
+			return "bool"
+		TYPE_INT:
+			return "int"
+		TYPE_FLOAT:
+			return "float"
+		TYPE_VECTOR3:
+			return "vector3"
+		TYPE_TRANSFORM3D:
+			return "transform"
+		TYPE_ARRAY:
+			return "array"
+		TYPE_OBJECT:
+			return "object"
+	return "string"
+
+
+# --- Pins --------------------------------------------------------------------
+
+## Pin type, resolving "any" pins of Get/Set to the variable type.
+func _pin_type(d: Dictionary, left: bool, idx: int) -> String:
+	var type: String = d.type
+	var pins := NTBehaviorLibrary.left_pins(type) if left else NTBehaviorLibrary.right_pins(type)
+	if idx < 0 or idx >= pins.size():
+		return "any"
+	var t: String = pins[idx][2]
+	if t == "any" and type in ["get_var", "set_var"] and pins[idx][0] == "valor":
+		var vt: String = _var_types.get(str(d.params.get("nome", "")), "")
+		if vt != "":
+			return vt
+	return t
+
+
+func _title_for(d: Dictionary) -> String:
+	var def := NTBehaviorLibrary.get_def(d.type)
+	var t: String = def.get("title", d.type)
+	if d.type in ["get_var", "set_var"]:
+		var v := str(d.params.get("nome", ""))
+		return "%s %s" % [t, v if v != "" else "(choose)"]
+	return t
+
+
+# --- Nodes -------------------------------------------------------------------
 
 func _make_graph_node(d: Dictionary) -> GraphNode:
 	var type: String = d.type
@@ -234,27 +322,47 @@ func _make_graph_node(d: Dictionary) -> GraphNode:
 	var kind: String = def.get("kind", "")
 	var gn := GraphNode.new()
 	gn.name = str(d.id)
-	gn.title = def.get("title", type)
+	gn.title = _title_for(d)
 	gn.position_offset = d.get("pos", Vector2.ZERO)
-	gn.custom_minimum_size = Vector2(300 if kind == NTBehaviorLibrary.KIND_NOTE else 260, 0)
+	gn.custom_minimum_size = Vector2(300 if kind == NTBehaviorLibrary.KIND_NOTE else (170 if kind == NTBehaviorLibrary.KIND_PURE else 220), 0)
 	gn.tooltip_text = NTBehaviorLibrary.describe(type)
 	gn.set_meta(&"base_title", gn.title)
 
-	var outs: Array = def.get("outs", [""])
-	var has_in := NTBehaviorLibrary.has_input(type)
-	var exec_color := Color(0.95, 0.95, 0.95)
-	if kind != NTBehaviorLibrary.KIND_NOTE:
-		for i in maxi(outs.size(), 1):
-			var l := Label.new()
-			l.text = str(outs[i]) if i < outs.size() else ""
-			if l.text == "" and i == 0:
-				l.text = "▶" if kind == NTBehaviorLibrary.KIND_EVENT else ""
-			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-			gn.add_child(l)
-			gn.set_slot(i, i == 0 and has_in, 0, exec_color, i < outs.size(), 0, exec_color)
+	for f in def.get("fields", []):
+		gn.add_child(_make_field_row(d, f))
+	var first_row := gn.get_child_count()
 
-	for spec in def.get("params", []):
-		gn.add_child(_make_param_row(d, spec))
+	var left := NTBehaviorLibrary.left_pins(type)
+	var right := NTBehaviorLibrary.right_pins(type)
+	var widgets := {}
+	for i in maxi(left.size(), right.size()):
+		var row := HBoxContainer.new()
+		var lbox := HBoxContainer.new()
+		lbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(lbox)
+		var lt := "exec"
+		var rt := "exec"
+		if i < left.size():
+			lt = _pin_type(d, true, i)
+			var ll := Label.new()
+			ll.text = str(left[i][1])
+			lbox.add_child(ll)
+			if lt != "exec":
+				var w := _make_pin_widget(d, left[i], lt)
+				if w:
+					lbox.add_child(w)
+					widgets[i] = w
+		if i < right.size():
+			rt = _pin_type(d, false, i)
+			var rl := Label.new()
+			rl.text = str(right[i][1])
+			rl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			row.add_child(rl)
+		gn.add_child(row)
+		gn.set_slot(first_row + i,
+			i < left.size(), NTBehaviorLibrary.type_id(lt), NTBehaviorLibrary.type_color(lt),
+			i < right.size(), NTBehaviorLibrary.type_id(rt), NTBehaviorLibrary.type_color(rt))
+	gn.set_meta(&"pin_widgets", widgets)
 
 	var col: Color = NTBehaviorLibrary.KIND_COLORS.get(kind, Color.DIM_GRAY)
 	var sb := StyleBoxFlat.new()
@@ -272,11 +380,86 @@ func _make_graph_node(d: Dictionary) -> GraphNode:
 	return gn
 
 
-func _make_param_row(d: Dictionary, spec: Array) -> Control:
+## Editable default value shown on an unconnected data input.
+func _make_pin_widget(d: Dictionary, pin: Array, t: String) -> Control:
+	var key: String = pin[0]
+	var value: Variant = d.params.get(key, pin[3])
+	var hint: String = PIN_HINTS.get("%s:%s" % [d.type, key], "")
+	if hint != "":
+		var opts := _list_for(hint)
+		if not opts.is_empty():
+			return _make_option(opts, str(value), _on_option_selected.bind(d, key, opts))
+	match t:
+		"bool":
+			var cb := CheckBox.new()
+			cb.button_pressed = NTBehaviorLibrary.convert_to(value, "bool")
+			cb.toggled.connect(_on_param_changed.bind(d, key))
+			return cb
+		"float", "int", "byte":
+			var sb := SpinBox.new()
+			sb.min_value = 0 if t == "byte" else -1000000
+			sb.max_value = 255 if t == "byte" else 1000000
+			sb.step = 0.01 if t == "float" else 1.0
+			sb.allow_greater = t != "byte"
+			sb.allow_lesser = t != "byte"
+			sb.custom_minimum_size.x = 80
+			sb.value = float(NTBehaviorLibrary.convert_to(value, "float"))
+			sb.value_changed.connect(_on_spin_changed.bind(d, key, t != "float"))
+			return sb
+		"vector3", "rotator":
+			var v := NTBehaviorLibrary.parse_vector3(value)
+			var box := HBoxContainer.new()
+			for axis in 3:
+				var s := SpinBox.new()
+				s.min_value = -100000
+				s.max_value = 100000
+				s.step = 0.01
+				s.allow_greater = true
+				s.allow_lesser = true
+				s.custom_minimum_size.x = 62
+				s.value = v[axis]
+				s.tooltip_text = (["Pitch", "Yaw", "Roll"] if t == "rotator" else ["X", "Y", "Z"])[axis]
+				s.value_changed.connect(_on_vec_axis_changed.bind(d, key, axis))
+				box.add_child(s)
+			return box
+		"string", "name", "text", "any":
+			var le := LineEdit.new()
+			le.text = str(value) if value != null else ""
+			le.custom_minimum_size.x = 100
+			le.text_changed.connect(_on_param_changed.bind(d, key))
+			return le
+		"object":
+			return _dim_label("None" if key != "alvo" else "Self")
+		"transform":
+			return _dim_label("Identity")
+		"array":
+			return _dim_label("[ ]")
+	return null
+
+
+func _dim_label(text: String) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.modulate = Color(1, 1, 1, 0.45)
+	return l
+
+
+func _make_option(opts: Array, current: String, cb: Callable) -> OptionButton:
+	if not opts.has(current):
+		opts.append(current)
+	var ob := OptionButton.new()
+	for o in opts:
+		ob.add_item(str(o) if str(o) != "" else "(none)")
+	ob.select(opts.find(current))
+	ob.item_selected.connect(cb)
+	return ob
+
+
+## Fixed settings of a node (take no wires).
+func _make_field_row(d: Dictionary, spec: Array) -> Control:
 	var key: String = spec[0]
 	var type: String = spec[2]
 	var value: Variant = d.params.get(key, spec[3])
-
 	if type == "text":
 		var te := TextEdit.new()
 		te.text = str(value) if value != null else ""
@@ -284,60 +467,63 @@ func _make_param_row(d: Dictionary, spec: Array) -> Control:
 		te.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
 		te.text_changed.connect(_on_text_edit_changed.bind(d, key, te))
 		return te
-
 	var row := HBoxContainer.new()
 	var l := Label.new()
 	l.text = spec[1]
-	l.custom_minimum_size.x = 120
-	l.modulate = Color(1, 1, 1, 0.8)
+	l.modulate = Color(1, 1, 1, 0.7)
 	row.add_child(l)
-
 	var w: Control
-	if type == "float" or type == "int":
-		var sb := SpinBox.new()
-		sb.min_value = -100000
-		sb.max_value = 100000
-		sb.allow_greater = true
-		sb.allow_lesser = true
-		sb.step = 1.0 if type == "int" else 0.01
-		sb.value = float(value) if value != null else 0.0
-		sb.value_changed.connect(_on_spin_changed.bind(d, key, type == "int"))
-		w = sb
-	elif type == "bool":
-		var cb := CheckBox.new()
-		cb.button_pressed = bool(value)
-		cb.toggled.connect(_on_param_changed.bind(d, key))
-		w = cb
-	elif type == "enum" or type == "action" or (type in ["anim", "animstate", "socket"] and not _list_for(type).is_empty()):
-		var opts: Array
-		if type == "enum":
-			opts = (spec[4] as Array).duplicate()
-		elif type == "action":
-			opts = _project_actions()
-		else:
-			opts = _list_for(type)
-		if not opts.has(str(value)):
-			opts.append(str(value))
-		var ob := OptionButton.new()
-		for o in opts:
-			ob.add_item(str(o) if str(o) != "" else "(nenhuma)")
-		ob.select(opts.find(str(value)))
-		ob.item_selected.connect(_on_option_selected.bind(d, key, opts))
-		w = ob
-	elif type.begins_with("resource:"):
-		var picker := EditorResourcePicker.new()
-		picker.base_type = type.substr(9)
-		if value is Resource:
-			picker.edited_resource = value
-		picker.resource_changed.connect(_on_param_changed.bind(d, key))
-		w = picker
-	else:
-		var le := LineEdit.new()
-		le.text = str(value) if value != null else ""
-		le.text_changed.connect(_on_param_changed.bind(d, key))
-		w = le
+	match type:
+		"bool":
+			var cb := CheckBox.new()
+			cb.button_pressed = bool(value)
+			cb.toggled.connect(_on_param_changed.bind(d, key))
+			w = cb
+		"float", "int":
+			var sb := SpinBox.new()
+			sb.min_value = -100000
+			sb.max_value = 100000
+			sb.allow_greater = true
+			sb.allow_lesser = true
+			sb.step = 1.0 if type == "int" else 0.01
+			sb.value = float(value) if value != null else 0.0
+			sb.value_changed.connect(_on_spin_changed.bind(d, key, type == "int"))
+			w = sb
+		"enum":
+			var opts: Array = (spec[4] as Array).duplicate()
+			w = _make_option(opts, str(value), _on_option_selected.bind(d, key, opts))
+		"action":
+			var opts := _project_actions()
+			w = _make_option(opts, str(value), _on_option_selected.bind(d, key, opts))
+		"var":
+			var opts: Array = _vars.keys()
+			opts.sort()
+			opts.push_front("")
+			w = _make_option(opts, str(value), _on_var_field_selected.bind(d, key, opts))
+		"anim", "animstate", "socket":
+			var opts := _list_for(type)
+			if opts.is_empty():
+				var le := LineEdit.new()
+				le.text = str(value) if value != null else ""
+				le.text_changed.connect(_on_param_changed.bind(d, key))
+				w = le
+			else:
+				w = _make_option(opts, str(value), _on_option_selected.bind(d, key, opts))
+		_:
+			if type.begins_with("resource:"):
+				var picker := EditorResourcePicker.new()
+				picker.base_type = type.substr(9)
+				if value is Resource:
+					picker.edited_resource = value
+				picker.resource_changed.connect(_on_param_changed.bind(d, key))
+				w = picker
+			else:
+				var le := LineEdit.new()
+				le.text = str(value) if value != null else ""
+				le.text_changed.connect(_on_param_changed.bind(d, key))
+				w = le
 	w.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	w.custom_minimum_size.x = 120
+	w.custom_minimum_size.x = maxf(w.custom_minimum_size.x, 110)
 	row.add_child(w)
 	return row
 
@@ -354,8 +540,21 @@ func _on_option_selected(idx: int, d: Dictionary, key: String, opts: Array) -> v
 	_set_param(d, key, str(opts[idx]))
 
 
+func _on_var_field_selected(idx: int, d: Dictionary, key: String, opts: Array) -> void:
+	d.params[key] = str(opts[idx])
+	# the pin type depends on the variable: rebuild the node
+	_commit("Change variable")
+	_open(_graph)
+
+
 func _on_text_edit_changed(d: Dictionary, key: String, te: TextEdit) -> void:
 	_set_param(d, key, te.text)
+
+
+func _on_vec_axis_changed(value: float, d: Dictionary, key: String, axis: int) -> void:
+	var v := NTBehaviorLibrary.parse_vector3(d.params.get(key, Vector3.ZERO))
+	v[axis] = value
+	_set_param(d, key, v)
 
 
 func _project_actions() -> Array:
@@ -368,8 +567,8 @@ func _project_actions() -> Array:
 	return out
 
 
-func _list_for(type: String) -> Array:
-	match type:
+func _list_for(kind: String) -> Array:
+	match kind:
 		"anim":
 			return _animation_list()
 		"animstate":
@@ -388,7 +587,6 @@ func _owner_character() -> Node:
 	return ch as Node
 
 
-## Nomes dos estados de animação do personagem (Editor de Animações).
 func _anim_state_list() -> Array:
 	var ch := _owner_character()
 	if ch == null:
@@ -403,7 +601,6 @@ func _anim_state_list() -> Array:
 	return out
 
 
-## Nomes dos sockets do personagem.
 func _socket_list() -> Array:
 	var ch := _owner_character()
 	if ch == null:
@@ -417,7 +614,6 @@ func _socket_list() -> Array:
 	return out
 
 
-## Animações do personagem dono deste grafo (para o bloco Tocar Animação).
 func _animation_list() -> Array:
 	var ch := _owner_character()
 	if ch == null:
@@ -437,10 +633,13 @@ func _set_param(d: Dictionary, key: String, value: Variant) -> void:
 	_save_timer.start()
 
 
-func _update_warnings() -> void:
+## Hides default-value widgets of connected inputs and updates warnings.
+func _after_structure_change() -> void:
+	var connected_in := {}
 	var has_in := {}
 	var has_out := {}
 	for c in _ge.get_connection_list():
+		connected_in["%s:%d" % [c.to_node, c.to_port]] = true
 		has_out[str(c.from_node)] = true
 		has_in[str(c.to_node)] = true
 	for c in _ge.get_children():
@@ -448,28 +647,204 @@ func _update_warnings() -> void:
 			continue
 		var gn := c as GraphNode
 		var id := str(gn.name)
-		var type: String = _model[id].type
-		var kind: String = NTBehaviorLibrary.get_def(type).get("kind", "")
+		var widgets: Dictionary = gn.get_meta(&"pin_widgets", {})
+		for port in widgets:
+			(widgets[port] as Control).visible = not connected_in.has("%s:%d" % [id, port])
+		var d: Dictionary = _model[id]
+		var type: String = d.type
+		var kind := NTBehaviorLibrary.kind_of(type)
 		var warn := ""
 		if kind == NTBehaviorLibrary.KIND_EVENT and not has_out.has(id):
-			warn = "Este evento não está ligado a nada."
-		elif kind in [NTBehaviorLibrary.KIND_ACTION, NTBehaviorLibrary.KIND_FLOW] and not has_in.has(id):
-			warn = "Nada está ligado na entrada: este bloco nunca vai rodar."
-		var base: String = gn.get_meta(&"base_title", gn.title)
-		gn.title = base + ("  ⚠" if warn != "" else "")
-		var desc := NTBehaviorLibrary.describe(type)
-		gn.tooltip_text = desc + ("\n⚠ " + warn if warn != "" else "")
+			warn = "This event is not connected to anything."
+		elif kind == NTBehaviorLibrary.KIND_EXEC and not has_in.has(id):
+			warn = "Nothing is connected to the white input: this node never runs."
+		elif kind == NTBehaviorLibrary.KIND_PURE and not has_out.has(id):
+			warn = "Result not used."
+		if type in VAR_NODE_TYPES:
+			var v := str(d.params.get("nome", ""))
+			if v == "" or not _vars.has(v):
+				warn = "Choose an existing variable (My Variables panel)."
+		gn.title = str(gn.get_meta(&"base_title", gn.title)) + ("  ⚠" if warn != "" else "")
+		gn.tooltip_text = NTBehaviorLibrary.describe(type) + ("\n⚠ " + warn if warn != "" else "")
 
 
-# --- Busca de blocos ---------------------------------------------------------
+# --- My Variables panel ------------------------------------------------------
+
+func _build_vars_panel() -> Control:
+	var box := VBoxContainer.new()
+	box.custom_minimum_size.x = 210
+	var title := Label.new()
+	title.text = "My Variables"
+	title.add_theme_font_size_override("font_size", 15)
+	box.add_child(title)
+	_vars_list = ItemList.new()
+	_vars_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_vars_list.item_activated.connect(func(_i: int): _edit_selected_var())
+	_vars_list.tooltip_text = "Double click: edit"
+	box.add_child(_vars_list)
+	var r1 := HBoxContainer.new()
+	box.add_child(r1)
+	_small(r1, "+ Add", _add_var, "New variable")
+	_small(r1, "Edit", _edit_selected_var, "")
+	_small(r1, "✕", _delete_selected_var, "Delete variable")
+	var r2 := HBoxContainer.new()
+	box.add_child(r2)
+	_small(r2, "Get ▸", _add_var_node.bind("get_var"), "Adds a Get node for the selected variable")
+	_small(r2, "Set ▸", _add_var_node.bind("set_var"), "Adds a Set node for the selected variable")
+	return box
+
+
+func _small(parent: Control, text: String, cb: Callable, tip: String) -> void:
+	var b := Button.new()
+	b.text = text
+	b.tooltip_text = tip
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.pressed.connect(cb)
+	parent.add_child(b)
+
+
+func _refresh_vars_list() -> void:
+	_vars_list.clear()
+	var names: Array = _vars.keys()
+	names.sort()
+	for n in names:
+		var t: String = _var_types.get(n, "string")
+		var idx := _vars_list.add_item("● %s : %s = %s" % [n, t.capitalize(), _short(_vars[n])])
+		_vars_list.set_item_metadata(idx, n)
+		_vars_list.set_item_custom_fg_color(idx, NTBehaviorLibrary.type_color(t).lightened(0.2))
+		_vars_list.set_item_tooltip(idx, NTBehaviorLibrary.TYPE_LABELS.get(t, t))
+
+
+func _short(v: Variant) -> String:
+	var s := str(v)
+	return s if s.length() < 18 else s.substr(0, 16) + "…"
+
+
+func _selected_var() -> String:
+	var sel := _vars_list.get_selected_items()
+	return str(_vars_list.get_item_metadata(sel[0])) if sel.size() > 0 else ""
+
+
+func _build_var_dialog() -> void:
+	_var_dialog = ConfirmationDialog.new()
+	_var_dialog.title = "Variable"
+	_var_dialog.min_size = Vector2i(420, 200)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	_var_dialog.add_child(grid)
+	var l1 := Label.new()
+	l1.text = "Name"
+	grid.add_child(l1)
+	_var_name_edit = LineEdit.new()
+	_var_name_edit.custom_minimum_size.x = 260
+	grid.add_child(_var_name_edit)
+	var l2 := Label.new()
+	l2.text = "Type"
+	grid.add_child(l2)
+	_var_type_opt = OptionButton.new()
+	for t in NTBehaviorLibrary.VAR_TYPES:
+		_var_type_opt.add_item(NTBehaviorLibrary.TYPE_LABELS.get(t, t))
+		_var_type_opt.set_item_icon(_var_type_opt.item_count - 1, _color_icon(NTBehaviorLibrary.type_color(t)))
+	grid.add_child(_var_type_opt)
+	var l3 := Label.new()
+	l3.text = "Default value"
+	grid.add_child(l3)
+	_var_default_edit = LineEdit.new()
+	_var_default_edit.placeholder_text = "e.g. 100, true, hello, 0,1,0"
+	grid.add_child(_var_default_edit)
+	_var_dialog.confirmed.connect(_save_var)
+	add_child(_var_dialog)
+
+
+func _color_icon(c: Color) -> Texture2D:
+	var img := Image.create(12, 12, false, Image.FORMAT_RGBA8)
+	img.fill(c)
+	return ImageTexture.create_from_image(img)
+
+
+func _add_var() -> void:
+	if _graph == null:
+		return
+	_var_editing = ""
+	var n := 1
+	while _vars.has("new_var_%d" % n):
+		n += 1
+	_var_name_edit.text = "new_var_%d" % n
+	_var_type_opt.select(0)
+	_var_default_edit.text = "false"
+	_var_dialog.title = "New Variable"
+	_var_dialog.popup_centered()
+	_var_name_edit.grab_focus.call_deferred()
+
+
+func _edit_selected_var() -> void:
+	var v := _selected_var()
+	if v == "":
+		return
+	_var_editing = v
+	_var_name_edit.text = v
+	_var_type_opt.select(maxi(NTBehaviorLibrary.VAR_TYPES.find(_var_types.get(v, "string")), 0))
+	var dv = _vars[v]
+	_var_default_edit.text = "%s,%s,%s" % [dv.x, dv.y, dv.z] if dv is Vector3 else str(dv)
+	_var_dialog.title = "Edit Variable"
+	_var_dialog.popup_centered()
+
+
+func _save_var() -> void:
+	var new_name := _var_name_edit.text.strip_edges().replace(" ", "_")
+	if new_name == "":
+		_status.text = "Variable name can't be empty."
+		return
+	if new_name != _var_editing and _vars.has(new_name):
+		_status.text = "A variable named \"%s\" already exists." % new_name
+		return
+	var t: String = NTBehaviorLibrary.VAR_TYPES[_var_type_opt.selected]
+	var raw := _var_default_edit.text
+	var value: Variant = NTBehaviorLibrary.default_for_type(t) if raw.strip_edges() == "" or t in ["object", "array", "transform"] else NTBehaviorLibrary.convert_to(raw, t)
+	if _var_editing != "" and _var_editing != new_name:
+		_vars.erase(_var_editing)
+		_var_types.erase(_var_editing)
+		for id in _model:
+			var d: Dictionary = _model[id]
+			if d.type in VAR_NODE_TYPES and str(d.params.get("nome", "")) == _var_editing:
+				d.params["nome"] = new_name
+	_vars[new_name] = value
+	_var_types[new_name] = t
+	_commit("Variable " + new_name)
+	_open(_graph)
+	_status.text = "Variable \"%s\" (%s) saved." % [new_name, t]
+
+
+func _delete_selected_var() -> void:
+	var v := _selected_var()
+	if v == "":
+		return
+	_vars.erase(v)
+	_var_types.erase(v)
+	_commit("Delete variable " + v)
+	_open(_graph)
+
+
+func _add_var_node(type: String) -> void:
+	var v := _selected_var()
+	if v == "" or _graph == null:
+		_status.text = "Select a variable first."
+		return
+	var pos := (_ge.scroll_offset + _ge.size * 0.5) / _ge.zoom - Vector2(100, 30)
+	_add_block(type, pos, {"nome": v})
+	_commit(type.capitalize())
+	_open(_graph)
+
+
+# --- Node search -------------------------------------------------------------
 
 func _build_search_popup() -> void:
 	_search_popup = PopupPanel.new()
-	_search_popup.size = Vector2i(340, 440)
+	_search_popup.size = Vector2i(360, 460)
 	var vb := VBoxContainer.new()
 	_search_popup.add_child(vb)
 	_search_edit = LineEdit.new()
-	_search_edit.placeholder_text = "Buscar bloco... (ex.: som, pular, esperar)"
+	_search_edit.placeholder_text = "Search node... (e.g. branch, add, print, get)"
 	_search_edit.clear_button_enabled = true
 	_search_edit.text_changed.connect(_fill_search)
 	_search_edit.text_submitted.connect(_on_search_submitted)
@@ -481,39 +856,71 @@ func _build_search_popup() -> void:
 	_search_tree.item_activated.connect(_on_search_activated)
 	vb.add_child(_search_tree)
 	var hint := Label.new()
-	hint.text = "Enter ou clique duplo para adicionar"
+	hint.text = "Enter or double click to add"
 	hint.modulate = Color(1, 1, 1, 0.5)
 	vb.add_child(hint)
 	add_child(_search_popup)
+
+
+## First pin index of `type` compatible with the dragged wire (or -1).
+func _compatible_pin(type: String, params: Dictionary) -> int:
+	if _pending_dir == "":
+		return 0
+	var d := {"type": type, "params": params}
+	if _pending_dir == "from_output":
+		var pins := NTBehaviorLibrary.left_pins(type)
+		for i in pins.size():
+			if NTBehaviorLibrary.can_connect(_pending_type, _pin_type(d, true, i)):
+				return i
+	else:
+		var pins := NTBehaviorLibrary.right_pins(type)
+		for i in pins.size():
+			if NTBehaviorLibrary.can_connect(_pin_type(d, false, i), _pending_type):
+				return i
+	return -1
 
 
 func _fill_search(query: String = "") -> void:
 	_search_tree.clear()
 	var root := _search_tree.create_item()
 	var q := query.strip_edges().to_lower()
-	var needs_input := _pending_from != ""
 	var first: TreeItem = null
+	var entries := {}  # category -> [[title, desc, type, params, kind]]
+	for type in NTBehaviorLibrary.NODES:
+		var def: Dictionary = NTBehaviorLibrary.NODES[type]
+		if type in ["get_var", "set_var"]:
+			continue
+		var cat: String = def.cat
+		if not entries.has(cat):
+			entries[cat] = []
+		entries[cat].append([def.title, NTBehaviorLibrary.describe(type), type, {}, def.kind])
+	# variables: "Get X" / "Set X"
+	var var_names: Array = _vars.keys()
+	var_names.sort()
+	for v in var_names:
+		if not entries.has("Variables"):
+			entries["Variables"] = []
+		entries["Variables"].push_front(["Set %s" % v, "Sets variable %s" % v, "set_var", {"nome": v}, "exec"])
+		entries["Variables"].push_front(["Get %s" % v, "Reads variable %s" % v, "get_var", {"nome": v}, "pure"])
 	for cat in NTBehaviorLibrary.CATEGORY_ORDER:
+		if not entries.has(cat):
+			continue
 		var cat_item: TreeItem = null
-		for type in NTBehaviorLibrary.NODES:
-			var def: Dictionary = NTBehaviorLibrary.NODES[type]
-			if def.cat != cat:
+		for e in entries[cat]:
+			var title: String = e[0]
+			if q != "" and not (title.to_lower().contains(q) or str(e[1]).to_lower().contains(q)):
 				continue
-			if needs_input and not NTBehaviorLibrary.has_input(type):
-				continue
-			var title: String = def.title
-			var desc := NTBehaviorLibrary.describe(type)
-			if q != "" and not (title.to_lower().contains(q) or desc.to_lower().contains(q)):
+			if _compatible_pin(e[2], e[3]) < 0:
 				continue
 			if cat_item == null:
 				cat_item = _search_tree.create_item(root)
 				cat_item.set_text(0, cat)
 				cat_item.set_selectable(0, false)
-				cat_item.set_custom_color(0, NTBehaviorLibrary.KIND_COLORS.get(def.kind, Color.GRAY).lightened(0.4))
 			var item := _search_tree.create_item(cat_item)
 			item.set_text(0, title)
-			item.set_tooltip_text(0, desc)
-			item.set_metadata(0, type)
+			item.set_tooltip_text(0, str(e[1]))
+			item.set_custom_color(0, NTBehaviorLibrary.KIND_COLORS.get(e[4], Color.GRAY).lightened(0.55))
+			item.set_metadata(0, {"type": e[2], "params": e[3]})
 			if first == null:
 				first = item
 	if first:
@@ -530,24 +937,40 @@ func _open_search(screen_pos: Vector2) -> void:
 	_search_edit.grab_focus.call_deferred()
 
 
+func _clear_pending() -> void:
+	_pending_node = ""
+	_pending_port = -1
+	_pending_dir = ""
+	_pending_type = ""
+
+
 func _open_search_from_toolbar() -> void:
-	_pending_from = ""
-	_pending_from_port = -1
+	_clear_pending()
 	_pending_pos = (_ge.scroll_offset + _ge.size * 0.5) / _ge.zoom - Vector2(130, 40)
 	_open_search(_add_btn.get_screen_position() + Vector2(0, _add_btn.size.y))
 
 
 func _on_popup(at_position: Vector2) -> void:
-	_pending_from = ""
-	_pending_from_port = -1
+	_clear_pending()
 	_pending_pos = (at_position + _ge.scroll_offset) / _ge.zoom
 	_open_search(_ge.get_screen_position() + at_position)
 
 
 func _on_connection_to_empty(from_node: StringName, from_port: int, release_position: Vector2) -> void:
-	_pending_from = str(from_node)
-	_pending_from_port = from_port
+	_pending_node = str(from_node)
+	_pending_port = from_port
+	_pending_dir = "from_output"
+	_pending_type = _pin_type(_model[_pending_node], false, from_port) if _model.has(_pending_node) else "any"
 	_pending_pos = (release_position + _ge.scroll_offset) / _ge.zoom
+	_open_search(_ge.get_screen_position() + release_position)
+
+
+func _on_connection_from_empty(to_node: StringName, to_port: int, release_position: Vector2) -> void:
+	_pending_node = str(to_node)
+	_pending_port = to_port
+	_pending_dir = "from_input"
+	_pending_type = _pin_type(_model[_pending_node], true, to_port) if _model.has(_pending_node) else "any"
+	_pending_pos = (release_position + _ge.scroll_offset) / _ge.zoom - Vector2(220, 0)
 	_open_search(_ge.get_screen_position() + release_position)
 
 
@@ -578,15 +1001,21 @@ func _on_search_activated() -> void:
 	if item == null or item.get_metadata(0) == null:
 		return
 	_search_popup.hide()
-	var type := str(item.get_metadata(0))
-	var id := _add_block(type, _pending_pos)
-	if _pending_from != "" and _model.has(_pending_from) and NTBehaviorLibrary.has_input(type):
-		_ge.connect_node(StringName(_pending_from), _pending_from_port, StringName(id), 0)
-	_pending_from = ""
-	_commit("Adicionar bloco")
+	var meta: Dictionary = item.get_metadata(0)
+	var type: String = meta.type
+	var params: Dictionary = meta.params
+	var pin := _compatible_pin(type, params)
+	var id := _add_block(type, _pending_pos, params)
+	if _pending_node != "" and _model.has(_pending_node) and pin >= 0:
+		if _pending_dir == "from_output":
+			_connect_checked(StringName(_pending_node), _pending_port, StringName(id), pin)
+		else:
+			_connect_checked(StringName(id), pin, StringName(_pending_node), _pending_port)
+	_clear_pending()
+	_commit("Add node")
 
 
-# --- Edição ------------------------------------------------------------------
+# --- Editing -----------------------------------------------------------------
 
 func _add_block(type: String, pos: Vector2, params: Dictionary = {}) -> String:
 	var id := _new_id()
@@ -607,22 +1036,41 @@ func _new_id() -> String:
 	return "n%d" % n
 
 
-func _on_connect(from: StringName, from_port: int, to: StringName, to_port: int) -> void:
-	if from == to or _ge.is_node_connected(from, from_port, to, to_port):
-		return
+## Connects respecting the rules: an exec output has one wire, a data input has one wire.
+func _connect_checked(from: StringName, from_port: int, to: StringName, to_port: int) -> bool:
+	if from == to or not _model.has(str(from)) or not _model.has(str(to)):
+		return false
+	var ft := _pin_type(_model[str(from)], false, from_port)
+	var tt := _pin_type(_model[str(to)], true, to_port)
+	if not NTBehaviorLibrary.can_connect(ft, tt):
+		_status.text = "Can't connect %s to %s." % [ft.capitalize(), tt.capitalize()]
+		return false
+	for c in _ge.get_connection_list():
+		var same_exec_out: bool = ft == "exec" and c.from_node == from and c.from_port == from_port
+		var same_data_in: bool = tt != "exec" and c.to_node == to and c.to_port == to_port
+		if same_exec_out or same_data_in:
+			_ge.disconnect_node(c.from_node, c.from_port, c.to_node, c.to_port)
 	_ge.connect_node(from, from_port, to, to_port)
-	_commit("Ligar blocos")
+	_status.text = ""
+	return true
+
+
+func _on_connect(from: StringName, from_port: int, to: StringName, to_port: int) -> void:
+	if _ge.is_node_connected(from, from_port, to, to_port):
+		return
+	if _connect_checked(from, from_port, to, to_port):
+		_commit("Connect")
 
 
 func _on_disconnect(from: StringName, from_port: int, to: StringName, to_port: int) -> void:
 	_ge.disconnect_node(from, from_port, to, to_port)
-	_commit("Desligar blocos")
+	_commit("Disconnect")
 
 
 func _on_delete(names: Array) -> void:
 	for nm in names:
 		_remove_block(str(nm))
-	_commit("Apagar blocos")
+	_commit("Delete nodes")
 
 
 func _remove_block(id: String) -> void:
@@ -637,7 +1085,7 @@ func _remove_block(id: String) -> void:
 
 
 func _on_nodes_moved() -> void:
-	_commit("Mover blocos", true)
+	_commit("Move nodes", true)
 
 
 func _selected_ids() -> Array:
@@ -674,7 +1122,7 @@ func _on_paste() -> void:
 
 
 func _on_duplicate() -> void:
-	_paste(_snapshot_selection(), Vector2.INF, false)
+	_paste(_snapshot_selection(), Vector2.ZERO, false)
 
 
 func _paste(data: Dictionary, at: Vector2, use_at: bool) -> void:
@@ -685,7 +1133,7 @@ func _paste(data: Dictionary, at: Vector2, use_at: bool) -> void:
 	for d in nodes:
 		var dp: Vector2 = d.pos
 		min_pos = Vector2(minf(min_pos.x, dp.x), minf(min_pos.y, dp.y))
-	var offset := (at - min_pos) if use_at and at != Vector2.INF else Vector2(40, 40)
+	var offset := (at - min_pos) if use_at else Vector2(40, 40)
 	var map := {}
 	for c in _ge.get_children():
 		if c is GraphNode:
@@ -699,7 +1147,7 @@ func _paste(data: Dictionary, at: Vector2, use_at: bool) -> void:
 	for c in data.get("connections", []):
 		if map.has(c.from) and map.has(c.to):
 			_ge.connect_node(StringName(map[c.from]), int(c.from_port), StringName(map[c.to]), int(c.to_port))
-	_commit("Colar blocos")
+	_commit("Paste nodes")
 
 
 func _fit_view() -> void:
@@ -719,12 +1167,11 @@ func _fit_view() -> void:
 	_ge.scroll_offset = rect.position * z - (_ge.size - rect.size * z) * 0.5
 
 
-# --- Salvar / desfazer -------------------------------------------------------
+# --- Save / undo -------------------------------------------------------------
 
-## Edições de valores são agrupadas (debounce) num único passo de desfazer.
 func _commit_params() -> void:
 	if _param_dirty:
-		_commit("Editar valores", true)
+		_commit("Edit values", true)
 
 
 func _flush() -> void:
@@ -750,31 +1197,42 @@ func _snapshot_connections() -> Array[Dictionary]:
 	return conns
 
 
-## Grava o estado atual no recurso como um passo de desfazer (Ctrl+Z).
+## Writes the current state to the resource as an undo step (Ctrl+Z).
 func _commit(label: String, merge := false) -> void:
 	if _loading or _graph == null:
 		return
-	if label != "Editar valores" and _param_dirty:
+	if label != "Edit values" and _param_dirty:
 		_save_timer.stop()
 	_param_dirty = false
 	var new_nodes := _snapshot_nodes()
 	var new_conns := _snapshot_connections()
+	var new_vars := _vars.duplicate(true)
+	var new_types := _var_types.duplicate(true)
 	var old_nodes: Array[Dictionary] = _graph.nodes.duplicate(true)
 	var old_conns: Array[Dictionary] = _graph.connections.duplicate(true)
+	var old_vars := _graph.variables.duplicate(true)
+	var old_types := _graph.variable_types.duplicate(true)
 	_graph.nodes = new_nodes
 	_graph.connections = new_conns
+	_graph.variables = new_vars
+	_graph.variable_types = new_types
 	if plugin:
 		var ur: EditorUndoRedoManager = plugin.get_undo_redo()
-		ur.create_action("Grafo: " + label, UndoRedo.MERGE_ENDS if merge else UndoRedo.MERGE_DISABLE, _graph)
+		ur.create_action("Graph: " + label, UndoRedo.MERGE_ENDS if merge else UndoRedo.MERGE_DISABLE, _graph)
 		ur.add_do_property(_graph, "nodes", new_nodes)
 		ur.add_do_property(_graph, "connections", new_conns)
+		ur.add_do_property(_graph, "variables", new_vars)
+		ur.add_do_property(_graph, "variable_types", new_types)
 		ur.add_undo_property(_graph, "nodes", old_nodes)
 		ur.add_undo_property(_graph, "connections", old_conns)
+		ur.add_undo_property(_graph, "variables", old_vars)
+		ur.add_undo_property(_graph, "variable_types", old_types)
 		ur.add_do_method(self, "_after_history", _graph)
 		ur.add_undo_method(self, "_after_history", _graph)
 		ur.commit_action(false)
 	_persist()
-	_update_warnings()
+	_after_structure_change()
+	_refresh_vars_list()
 	for inst in _instances:
 		if inst != self and is_instance_valid(inst):
 			inst.call("_reload_if", _graph)
@@ -802,7 +1260,7 @@ static func _persist_graph(g: NTBehaviorGraph) -> void:
 		EditorInterface.call("mark_scene_as_unsaved")
 
 
-# --- Ao vivo (jogo rodando) --------------------------------------------------
+# --- Live debugging (game running) -------------------------------------------
 
 static func broadcast_flash(runner_path: String, id: String) -> void:
 	for inst in _instances:
@@ -810,7 +1268,7 @@ static func broadcast_flash(runner_path: String, id: String) -> void:
 			inst.call("debug_flash", runner_path, id)
 
 
-## Chamado pelo depurador quando um bloco executa no jogo.
+## Called by the debugger when a node runs in the game.
 func debug_flash(runner_path: String, id: String) -> void:
 	if _graph == null or _runner == null or not is_instance_valid(_runner) or not is_visible_in_tree():
 		return
@@ -838,90 +1296,12 @@ func _set_activity(amount: float, from: StringName, from_port: int, to: StringNa
 		_ge.set_connection_activity(from, from_port, to, to_port, amount)
 
 
-# --- Variáveis ---------------------------------------------------------------
-
-func _open_vars() -> void:
-	if _graph == null:
-		return
-	if _vars_dialog == null:
-		_vars_dialog = AcceptDialog.new()
-		_vars_dialog.title = "Variáveis do grafo"
-		_vars_dialog.ok_button_text = "Salvar"
-		_vars_dialog.min_size = Vector2i(460, 320)
-		var vb := VBoxContainer.new()
-		_vars_dialog.add_child(vb)
-		var info := Label.new()
-		info.text = "Valores iniciais. Use nos blocos Definir/Somar Variável, na condição \"variável\" e em textos com {nome}."
-		info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		info.custom_minimum_size.x = 420
-		vb.add_child(info)
-		_vars_box = VBoxContainer.new()
-		vb.add_child(_vars_box)
-		var add := Button.new()
-		add.text = "+ Nova variável"
-		add.pressed.connect(_add_var_row.bind("", ""))
-		vb.add_child(add)
-		_vars_dialog.confirmed.connect(_save_vars)
-		add_child(_vars_dialog)
-	for c in _vars_box.get_children():
-		_vars_box.remove_child(c)
-		c.queue_free()
-	for k in _graph.variables:
-		_add_var_row(str(k), str(_graph.variables[k]))
-	_vars_dialog.popup_centered()
-
-
-func _add_var_row(var_name: String, value: String) -> void:
-	var row := HBoxContainer.new()
-	var n := LineEdit.new()
-	n.placeholder_text = "nome"
-	n.text = var_name
-	n.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(n)
-	var v := LineEdit.new()
-	v.placeholder_text = "valor inicial"
-	v.text = value
-	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(v)
-	var del := Button.new()
-	del.text = "✕"
-	del.tooltip_text = "Remover"
-	del.pressed.connect(row.queue_free)
-	row.add_child(del)
-	_vars_box.add_child(row)
-
-
-func _save_vars() -> void:
-	if _graph == null:
-		return
-	var vars := {}
-	for row in _vars_box.get_children():
-		if row.is_queued_for_deletion():
-			continue
-		var n := (row.get_child(0) as LineEdit).text.strip_edges()
-		if n != "":
-			vars[n] = NTBehaviorLibrary.parse_value((row.get_child(1) as LineEdit).text)
-	var old := _graph.variables.duplicate(true)
-	if plugin:
-		var ur: EditorUndoRedoManager = plugin.get_undo_redo()
-		ur.create_action("Grafo: variáveis", UndoRedo.MERGE_DISABLE, _graph)
-		ur.add_do_property(_graph, "variables", vars)
-		ur.add_undo_property(_graph, "variables", old)
-		ur.add_do_method(self, "_after_history", _graph)
-		ur.add_undo_method(self, "_after_history", _graph)
-		ur.commit_action()
-	else:
-		_graph.variables = vars
-		_persist()
-	_refresh_visibility()
-
-
-# --- Criar / abrir / salvar arquivo ------------------------------------------
+# --- Create / open / save file -----------------------------------------------
 
 func _create_graph_for_runner() -> void:
 	if _runner == null or not is_instance_valid(_runner):
 		return
-	_assign_to_runner(NTBehaviorGraph.create_starter(), "Criar Grafo de Comportamento")
+	_assign_to_runner(NTBehaviorGraph.create_starter(), "Create Behavior Graph")
 
 
 func _assign_to_runner(g: NTBehaviorGraph, label: String) -> void:
@@ -938,11 +1318,11 @@ func _ask_file(mode: String) -> void:
 	if _file_dialog == null:
 		_file_dialog = EditorFileDialog.new()
 		_file_dialog.access = EditorFileDialog.ACCESS_RESOURCES
-		_file_dialog.add_filter("*.tres", "Grafo de Comportamento")
+		_file_dialog.add_filter("*.tres", "Behavior Graph")
 		_file_dialog.file_selected.connect(_on_file_selected)
 		add_child(_file_dialog)
 	_file_dialog.file_mode = EditorFileDialog.FILE_MODE_SAVE_FILE if mode == "save" else EditorFileDialog.FILE_MODE_OPEN_FILE
-	_file_dialog.title = "Salvar grafo" if mode == "save" else "Escolher grafo"
+	_file_dialog.title = "Save graph" if mode == "save" else "Choose graph"
 	_file_dialog.popup_centered_ratio(0.6)
 
 
@@ -951,7 +1331,7 @@ func _on_file_selected(path: String) -> void:
 		_flush()
 		var err := ResourceSaver.save(_graph, path)
 		if err != OK:
-			push_error("Não foi possível salvar o grafo em " + path)
+			push_error("Could not save the graph to " + path)
 			return
 		_graph.take_over_path(path)
 		EditorInterface.get_resource_filesystem().update_file(path)
@@ -961,6 +1341,6 @@ func _on_file_selected(path: String) -> void:
 	elif _file_mode == "open":
 		var g := load(path) as NTBehaviorGraph
 		if g == null:
-			push_error("O arquivo escolhido não é um Grafo de Comportamento.")
+			push_error("The chosen file is not a Behavior Graph.")
 			return
-		_assign_to_runner(g, "Usar grafo salvo")
+		_assign_to_runner(g, "Use saved graph")

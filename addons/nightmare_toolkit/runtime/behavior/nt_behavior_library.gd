@@ -1,199 +1,492 @@
 @tool
 class_name NTBehaviorLibrary
 extends RefCounted
-## Catálogo de todos os blocos disponíveis no Grafo de Comportamento.
-## Cada bloco: título, categoria, tipo (event/flow/action), se tem entrada,
-## nomes das saídas e parâmetros [chave, rótulo, tipo, padrão, (opções)].
-## Tipos de parâmetro: string, float, int, bool, enum, action, vector3,
-## resource:<Classe>.
+## Catalog of all Behavior Graph nodes (visual scripting).
+##
+## Node kinds:
+##   event – starts an execution (white output pin) and may provide data.
+##   exec  – white input and output pins: does something when executed.
+##   pure  – no white pins (green): only computes values when someone asks.
+##   note  – comment box.
+##
+## Each node:
+##   "in":      DATA input pins [key, label, type, default, (options)]
+##              (exec nodes get an implicit white input pin)
+##   "exec_in": extra white input pins (default: a single "exec"), e.g. DoOnce/Reset
+##   "out":     output pins [key, label, type] (type "exec" = white wire)
+##   "fields":  fixed node settings that take no wires [key, label, type, default, (options)]
+##
+## Pin types (graph colors):
+##   bool (red), byte (dark green), int (cyan), float (light green),
+##   name (lilac), string (magenta), text (pink), vector3 (yellow),
+##   rotator (purple), transform (orange), object (light blue), array, any (gray), exec (white).
+## Extra field types: enum, action, anim, animstate, socket, var, text, resource:<Class>.
+##
+## NOTE: keys (node types, pin keys) are stored in saved graphs and must not change.
 
-const KIND_NOTE := "note"
 const KIND_EVENT := "event"
-const KIND_FLOW := "flow"
-const KIND_ACTION := "action"
+const KIND_EXEC := "exec"
+const KIND_PURE := "pure"
+const KIND_NOTE := "note"
+# legacy aliases
+const KIND_FLOW := "exec"
+const KIND_ACTION := "exec"
 
 const KIND_COLORS := {
-	"event": Color(0.62, 0.16, 0.16),
-	"flow": Color(0.35, 0.35, 0.4),
-	"action": Color(0.16, 0.36, 0.62),
+	"event": Color(0.62, 0.14, 0.14),
+	"exec": Color(0.16, 0.34, 0.6),
+	"pure": Color(0.2, 0.48, 0.24),
 	"note": Color(0.55, 0.48, 0.15),
 }
 
+const TYPE_IDS := {
+	"exec": 0, "bool": 1, "float": 2, "int": 3, "string": 4, "vector3": 5, "object": 6, "any": 7,
+	"byte": 8, "name": 9, "text": 10, "rotator": 11, "transform": 12, "array": 13,
+}
+const TYPE_COLORS := {
+	"exec": Color(0.95, 0.95, 0.95),
+	"bool": Color(0.86, 0.12, 0.12),
+	"byte": Color(0.02, 0.42, 0.24),
+	"int": Color(0.12, 0.88, 0.75),
+	"float": Color(0.6, 0.95, 0.35),
+	"name": Color(0.78, 0.62, 1.0),
+	"string": Color(0.98, 0.12, 0.82),
+	"text": Color(1.0, 0.55, 0.72),
+	"vector3": Color(0.99, 0.79, 0.14),
+	"rotator": Color(0.58, 0.32, 0.95),
+	"transform": Color(1.0, 0.52, 0.1),
+	"object": Color(0.3, 0.72, 1.0),
+	"array": Color(0.85, 0.85, 0.55),
+	"any": Color(0.72, 0.72, 0.72),
+}
+const TYPE_LABELS := {
+	"bool": "Boolean (true/false)",
+	"byte": "Byte (integer 0-255)",
+	"int": "Integer (whole number)",
+	"float": "Float (decimal number)",
+	"name": "Name (identifier: bone, tag)",
+	"string": "String (plain text)",
+	"text": "Text (UI text, translatable)",
+	"vector3": "Vector (X, Y, Z)",
+	"rotator": "Rotator (Pitch, Yaw, Roll in degrees)",
+	"transform": "Transform (location + rotation + scale)",
+	"object": "Object Reference (a node)",
+	"array": "Array (list of values)",
+}
+const VAR_TYPES := ["bool", "byte", "int", "float", "name", "string", "text", "vector3", "rotator", "transform", "object", "array"]
+const NUMERIC_TYPES := ["byte", "int", "float"]
+const TEXT_TYPES := ["name", "string", "text"]
+
+## Conditions of the legacy "Quick Condition" node. Old Portuguese values are
+## mapped so graphs saved with older versions keep working.
 const CONDITIONS := [
-	"está no chão", "está agachado", "está escondido", "está correndo",
-	"estado é", "animação atual é", "flag ligada", "variável", "chance %",
+	"is on floor", "is crouching", "is hidden", "is running",
+	"state is", "animation state is", "flag is on", "variable", "chance %",
 ]
+const LEGACY_CONDITIONS := {
+	"está no chão": "is on floor", "está agachado": "is crouching", "está escondido": "is hidden",
+	"está correndo": "is running", "estado é": "state is", "animação atual é": "animation state is",
+	"flag ligada": "flag is on", "variável": "variable",
+}
 const OPERATORS := ["==", "!=", ">", "<", ">=", "<="]
-const STATES := ["qualquer", "IDLE", "WALK", "RUN", "CROUCH", "AIR", "HANG", "CLIMB", "DEAD"]
+const STATES := ["any", "IDLE", "WALK", "RUN", "CROUCH", "AIR", "HANG", "CLIMB", "DEAD"]
+
+const THEN := ["then", "", "exec"]
 
 const NODES := {
-	# --- Eventos -------------------------------------------------------------
-	"on_start": {"title": "Ao Iniciar", "cat": "Eventos", "kind": "event", "outs": [""], "params": []},
-	"on_update": {"title": "A Cada Quadro", "cat": "Eventos", "kind": "event", "outs": [""], "params": []},
-	"on_timer": {"title": "A Cada X Segundos", "cat": "Eventos", "kind": "event", "outs": [""],
-		"params": [["intervalo", "Intervalo (s)", "float", 1.0]]},
-	"on_action_pressed": {"title": "Ao Apertar Botão", "cat": "Eventos", "kind": "event", "outs": [""],
-		"params": [["acao", "Ação", "action", "nt_interact"]]},
-	"on_action_released": {"title": "Ao Soltar Botão", "cat": "Eventos", "kind": "event", "outs": [""],
-		"params": [["acao", "Ação", "action", "nt_interact"]]},
-	"on_jump": {"title": "Ao Pular", "cat": "Eventos", "kind": "event", "outs": [""], "params": []},
-	"on_landed": {"title": "Ao Aterrissar", "cat": "Eventos", "kind": "event", "outs": [""],
-		"params": [["queda_min", "Queda mínima (m/s)", "float", 0.0]]},
-	"on_footstep": {"title": "Ao Dar Passo", "cat": "Eventos", "kind": "event", "outs": [""], "params": []},
-	"on_state": {"title": "Ao Mudar Estado", "cat": "Eventos", "kind": "event", "outs": [""],
-		"params": [["estado", "Novo estado", "enum", "qualquer", STATES]]},
-	"on_hidden": {"title": "Ao Se Esconder", "cat": "Eventos", "kind": "event", "outs": [""], "params": []},
-	"on_unhidden": {"title": "Ao Sair do Esconderijo", "cat": "Eventos", "kind": "event", "outs": [""], "params": []},
-	"on_death": {"title": "Ao Morrer", "cat": "Eventos", "kind": "event", "outs": [""], "params": []},
-	"on_respawn": {"title": "Ao Renascer", "cat": "Eventos", "kind": "event", "outs": [""], "params": []},
-	"on_anim_state": {"title": "Ao Mudar Animação", "cat": "Eventos", "kind": "event", "outs": [""],
-		"params": [["nome", "Estado de animação (vazio = qualquer)", "animstate", ""]]},
-	"on_custom": {"title": "Ao Receber Evento", "cat": "Eventos", "kind": "event", "outs": [""],
-		"params": [["nome", "Nome do evento", "string", "meu_evento"]]},
+	# ============================== EVENTS ==============================
+	"on_start": {"title": "Event BeginPlay", "cat": "Events", "kind": "event", "out": [THEN]},
+	"on_update": {"title": "Event Tick", "cat": "Events", "kind": "event",
+		"out": [THEN, ["delta", "Delta Seconds", "float"]]},
+	"on_timer": {"title": "Event Every X Seconds", "cat": "Events", "kind": "event", "out": [THEN],
+		"fields": [["intervalo", "Interval (s)", "float", 1.0]]},
+	"on_action_pressed": {"title": "Input Action Pressed", "cat": "Events", "kind": "event", "out": [THEN],
+		"fields": [["acao", "Action", "action", "nt_interact"]]},
+	"on_action_released": {"title": "Input Action Released", "cat": "Events", "kind": "event", "out": [THEN],
+		"fields": [["acao", "Action", "action", "nt_interact"]]},
+	"on_jump": {"title": "On Jumped", "cat": "Events", "kind": "event", "out": [THEN]},
+	"on_landed": {"title": "On Landed", "cat": "Events", "kind": "event",
+		"out": [THEN, ["velocidade_queda", "Fall Speed", "float"]],
+		"fields": [["queda_min", "Min Fall Speed", "float", 0.0]]},
+	"on_footstep": {"title": "On Footstep", "cat": "Events", "kind": "event",
+		"out": [THEN, ["correndo", "Is Running", "bool"]]},
+	"on_state": {"title": "On State Changed", "cat": "Events", "kind": "event",
+		"out": [THEN, ["novo_estado", "New State", "string"]],
+		"fields": [["estado", "Only State", "enum", "any", STATES]]},
+	"on_hidden": {"title": "On Hidden", "cat": "Events", "kind": "event", "out": [THEN]},
+	"on_unhidden": {"title": "On Unhidden", "cat": "Events", "kind": "event", "out": [THEN]},
+	"on_death": {"title": "On Death", "cat": "Events", "kind": "event", "out": [THEN]},
+	"on_respawn": {"title": "On Respawn", "cat": "Events", "kind": "event", "out": [THEN]},
+	"on_custom": {"title": "Custom Event", "cat": "Events", "kind": "event",
+		"out": [THEN, ["valor", "Value", "any"]],
+		"fields": [["nome", "Event Name", "string", "my_event"]]},
+	"emit_event": {"title": "Call Custom Event", "cat": "Events", "kind": "exec",
+		"in": [["nome", "Event Name", "string", "my_event"], ["valor", "Value (optional)", "any", ""],
+			["global", "To All Graphs", "bool", false]], "out": [THEN]},
 
-	# --- Fluxo ---------------------------------------------------------------
-	"branch": {"title": "Se", "cat": "Fluxo", "kind": "flow", "in": true, "outs": ["Verdadeiro", "Falso"],
-		"params": [
-			["condicao", "Condição", "enum", "está no chão", CONDITIONS],
-			["nome", "Flag / variável", "string", ""],
-			["operador", "Operador", "enum", "==", OPERATORS],
-			["valor", "Valor", "string", ""],
-		]},
-	"wait": {"title": "Esperar", "cat": "Fluxo", "kind": "flow", "in": true, "outs": [""],
-		"params": [["segundos", "Segundos", "float", 1.0]]},
-	"sequence": {"title": "Sequência", "cat": "Fluxo", "kind": "flow", "in": true, "outs": ["Primeiro", "Depois", "Por último"], "params": []},
-	"do_once": {"title": "Só Uma Vez", "cat": "Fluxo", "kind": "flow", "in": true, "outs": [""], "params": []},
-	"random": {"title": "Aleatório", "cat": "Fluxo", "kind": "flow", "in": true, "outs": ["A", "B"],
-		"params": [["chance_a", "Chance de A (%)", "float", 50.0]]},
+	# ============================== FLOW CONTROL ==============================
+	"if": {"title": "Branch", "cat": "Flow Control", "kind": "exec",
+		"in": [["condicao", "Condition", "bool", false]],
+		"out": [["true", "True", "exec"], ["false", "False", "exec"]]},
+	"sequence": {"title": "Sequence", "cat": "Flow Control", "kind": "exec",
+		"out": [["s0", "Then 0", "exec"], ["s1", "Then 1", "exec"], ["s2", "Then 2", "exec"], ["s3", "Then 3", "exec"]]},
+	"flip_flop": {"title": "FlipFlop", "cat": "Flow Control", "kind": "exec",
+		"out": [["a", "A", "exec"], ["b", "B", "exec"], ["e_a", "Is A", "bool"]]},
+	"for_loop": {"title": "ForLoop", "cat": "Flow Control", "kind": "exec",
+		"in": [["primeiro", "First Index", "int", 0], ["ultimo", "Last Index", "int", 3]],
+		"out": [["body", "Loop Body", "exec"], ["indice", "Index", "int"], ["done", "Completed", "exec"]]},
+	"for_each": {"title": "ForEachLoop", "cat": "Flow Control", "kind": "exec",
+		"in": [["lista", "Array", "array", []]],
+		"out": [["body", "Loop Body", "exec"], ["elemento", "Array Element", "any"], ["indice", "Array Index", "int"], ["done", "Completed", "exec"]]},
+	"while_loop": {"title": "WhileLoop", "cat": "Flow Control", "kind": "exec",
+		"in": [["condicao", "Condition", "bool", false]],
+		"out": [["body", "Loop Body", "exec"], ["done", "Completed", "exec"]]},
+	"wait": {"title": "Delay", "cat": "Flow Control", "kind": "exec",
+		"in": [["segundos", "Duration (s)", "float", 1.0]], "out": [["then", "Completed", "exec"]]},
+	"do_once": {"title": "DoOnce", "cat": "Flow Control", "kind": "exec",
+		"exec_in": [["exec", "", "exec", null], ["reset", "Reset", "exec", null]],
+		"fields": [["comeca_fechado", "Start Closed", "bool", false]],
+		"out": [["then", "Completed", "exec"]]},
+	"gate": {"title": "Gate", "cat": "Flow Control", "kind": "exec",
+		"exec_in": [["enter", "Enter", "exec", null], ["open", "Open", "exec", null], ["close", "Close", "exec", null], ["toggle", "Toggle", "exec", null]],
+		"fields": [["comeca_aberto", "Start Open", "bool", false]],
+		"out": [["exit", "Exit", "exec"]]},
+	"switch_int": {"title": "Switch on Int", "cat": "Flow Control", "kind": "exec",
+		"in": [["valor", "Selection", "int", 0]],
+		"out": [["c0", "0", "exec"], ["c1", "1", "exec"], ["c2", "2", "exec"], ["c3", "3", "exec"], ["c4", "4", "exec"], ["default", "Default", "exec"]]},
+	"switch_string": {"title": "Switch on String", "cat": "Flow Control", "kind": "exec",
+		"in": [["valor", "Selection", "string", ""]],
+		"fields": [["caso0", "Case 1", "string", "a"], ["caso1", "Case 2", "string", "b"], ["caso2", "Case 3", "string", "c"], ["caso3", "Case 4", "string", "d"]],
+		"out": [["c0", "Case 1", "exec"], ["c1", "Case 2", "exec"], ["c2", "Case 3", "exec"], ["c3", "Case 4", "exec"], ["default", "Default", "exec"]]},
+	"switch_state": {"title": "Switch on Character State", "cat": "Flow Control", "kind": "exec",
+		"out": [["IDLE", "Idle", "exec"], ["WALK", "Walk", "exec"], ["RUN", "Run", "exec"], ["CROUCH", "Crouch", "exec"],
+			["AIR", "In Air", "exec"], ["HANG", "Hang", "exec"], ["CLIMB", "Climb", "exec"], ["DEAD", "Dead", "exec"]]},
+	"random": {"title": "Random Branch", "cat": "Flow Control", "kind": "exec",
+		"in": [["chance_a", "Chance of A (%)", "float", 50.0]],
+		"out": [["a", "A", "exec"], ["b", "B", "exec"]]},
+	"branch": {"title": "Quick Condition", "cat": "Flow Control", "kind": "exec",
+		"fields": [
+			["condicao", "Condition", "enum", "is on floor", CONDITIONS],
+			["nome", "Flag / Variable", "string", ""],
+			["operador", "Operator", "enum", "==", OPERATORS],
+			["valor", "Value", "string", ""],
+		],
+		"out": [["true", "True", "exec"], ["false", "False", "exec"]]},
 
-	# --- Personagem ----------------------------------------------------------
-	"jump": {"title": "Fazer Pular", "cat": "Personagem", "kind": "action", "in": true, "outs": [""],
-		"params": [["forca", "Força", "float", 4.6]]},
-	"set_speed": {"title": "Definir Velocidades", "cat": "Personagem", "kind": "action", "in": true, "outs": [""],
-		"params": [["andar", "Andar (-1 = manter)", "float", -1.0], ["correr", "Correr (-1 = manter)", "float", -1.0],
-			["agachado", "Agachado (-1 = manter)", "float", -1.0]]},
-	"input_enable": {"title": "Ligar/Desligar Controles", "cat": "Personagem", "kind": "action", "in": true, "outs": [""],
-		"params": [["ligado", "Controles ligados", "bool", true]]},
-	"play_anim": {"title": "Tocar Animação", "cat": "Personagem", "kind": "action", "in": true, "outs": [""],
-		"params": [["animacao", "Animação", "anim", ""], ["mistura", "Transição (s)", "float", 0.15]]},
-	"set_respawn": {"title": "Salvar Ponto de Renascimento", "cat": "Personagem", "kind": "action", "in": true, "outs": [""],
-		"params": [["salvar_jogo", "Também salvar o jogo (slot)", "int", -1]]},
-	"anim_play_state": {"title": "Tocar Estado de Animação", "cat": "Animação", "kind": "action", "in": true, "outs": [""],
-		"params": [["nome", "Estado (condição Manual)", "animstate", ""]]},
-	"anim_stop_state": {"title": "Parar Estado de Animação", "cat": "Animação", "kind": "action", "in": true, "outs": [""],
-		"params": [["nome", "Estado (condição Manual)", "animstate", ""]]},
-	"socket_attach": {"title": "Colocar Objeto no Socket", "cat": "Animação", "kind": "action", "in": true, "outs": [""],
-		"params": [["socket", "Socket", "socket", ""], ["cena", "Objeto (cena)", "resource:PackedScene", null]]},
-	"socket_detach": {"title": "Tirar Objeto do Socket", "cat": "Animação", "kind": "action", "in": true, "outs": [""],
-		"params": [["socket", "Socket", "socket", ""]]},
-	"kill": {"title": "Matar Personagem", "cat": "Personagem", "kind": "action", "in": true, "outs": [""],
-		"params": [["motivo", "Motivo", "string", "grafo"]]},
+	# ============================== VARIABLES ==============================
+	"get_var": {"title": "Get", "cat": "Variables", "kind": "pure",
+		"fields": [["nome", "Variable", "var", ""]], "out": [["valor", "Value", "any"]]},
+	"set_var": {"title": "Set", "cat": "Variables", "kind": "exec",
+		"fields": [["nome", "Variable", "var", ""]], "in": [["valor", "Value", "any", ""]],
+		"out": [THEN, ["valor", "New Value", "any"]]},
+	"add_var": {"title": "Increment Variable", "cat": "Variables", "kind": "exec",
+		"fields": [["nome", "Variable", "var", ""]], "in": [["quantia", "Amount", "float", 1.0]],
+		"out": [THEN, ["valor", "New Value", "float"]]},
+	"get_flag": {"title": "Get Global Flag", "cat": "Variables", "kind": "pure",
+		"in": [["nome", "Flag", "string", "my_flag"]], "out": [["valor", "Is On", "bool"]]},
+	"set_flag": {"title": "Set Global Flag", "cat": "Variables", "kind": "exec",
+		"in": [["nome", "Flag", "string", "my_flag"], ["valor", "On", "bool", true]], "out": [THEN]},
 
-	# --- Mundo / efeitos -----------------------------------------------------
-	"noise": {"title": "Fazer Barulho", "cat": "Efeitos", "kind": "action", "in": true, "outs": [""],
-		"params": [["raio", "Raio (m)", "float", 5.0]]},
-	"shake": {"title": "Tremer Câmera", "cat": "Câmera", "kind": "action", "in": true, "outs": [""],
-		"params": [["forca", "Força (0-1)", "float", 0.4]]},
-	"camera_focus": {"title": "Focar Câmera", "cat": "Câmera", "kind": "action", "in": true, "outs": [""],
-		"params": [["alvo", "Nó (vazio = personagem)", "string", ""], ["duracao", "Duração (0 = até voltar)", "float", 2.0],
-			["forca", "Força (0-1)", "float", 1.0]]},
-	"camera_framing": {"title": "Mudar Enquadramento", "cat": "Câmera", "kind": "action", "in": true, "outs": [""],
-		"params": [["distancia", "Distância (x, y, z)", "vector3", "0, 1.5, 5"], ["olhar", "Para onde olha (x, y, z)", "vector3", "0, 0.6, 0"],
-			["fov", "Campo de visão (0 = padrão)", "float", 0.0], ["velocidade", "Velocidade da transição", "float", 1.5]]},
-	"camera_framing_reset": {"title": "Enquadramento Padrão", "cat": "Câmera", "kind": "action", "in": true, "outs": [""],
-		"params": [["velocidade", "Velocidade da transição", "float", 1.5]]},
-	"camera_release": {"title": "Câmera Voltar ao Normal", "cat": "Câmera", "kind": "action", "in": true, "outs": [""], "params": []},
-	"camera_shake_toggle": {"title": "Ligar/Desligar Tremor", "cat": "Câmera", "kind": "action", "in": true, "outs": [""],
-		"params": [["ligado", "Tremor ligado", "bool", true], ["global", "Em todas as câmeras", "bool", true]]},
-	"stop_shake": {"title": "Parar Tremor", "cat": "Câmera", "kind": "action", "in": true, "outs": [""], "params": []},
-	"play_sound": {"title": "Tocar Som", "cat": "Efeitos", "kind": "action", "in": true, "outs": [""],
-		"params": [["som", "Som", "resource:AudioStream", null], ["volume", "Volume (dB)", "float", 0.0],
-			["variacao", "Variação de tom", "float", 0.1]]},
-	"spawn_scene": {"title": "Criar Cena", "cat": "Efeitos", "kind": "action", "in": true, "outs": [""],
-		"params": [["cena", "Cena", "resource:PackedScene", null], ["deslocamento", "Deslocamento (x, y, z)", "vector3", "0, 0, 0"],
-			["preso", "Presa ao personagem", "bool", false]]},
-	"print": {"title": "Mostrar Mensagem", "cat": "Efeitos", "kind": "action", "in": true, "outs": [""],
-		"params": [["texto", "Texto ({variavel})", "string", "Olá!"], ["na_tela", "Mostrar na tela", "bool", true],
-			["duracao", "Duração (s)", "float", 2.0]]},
+	# ============================== MATH ==============================
+	"add": {"title": "+ Add", "cat": "Math", "kind": "pure",
+		"in": [["a", "A", "float", 0.0], ["b", "B", "float", 0.0]], "out": [["r", "", "float"]]},
+	"sub": {"title": "- Subtract", "cat": "Math", "kind": "pure",
+		"in": [["a", "A", "float", 0.0], ["b", "B", "float", 0.0]], "out": [["r", "", "float"]]},
+	"mul": {"title": "x Multiply", "cat": "Math", "kind": "pure",
+		"in": [["a", "A", "float", 1.0], ["b", "B", "float", 1.0]], "out": [["r", "", "float"]]},
+	"div": {"title": "/ Divide", "cat": "Math", "kind": "pure",
+		"in": [["a", "A", "float", 1.0], ["b", "B", "float", 1.0]], "out": [["r", "", "float"]]},
+	"mod": {"title": "% Modulo", "cat": "Math", "kind": "pure",
+		"in": [["a", "A", "float", 0.0], ["b", "B", "float", 1.0]], "out": [["r", "", "float"]]},
+	"min": {"title": "Min", "cat": "Math", "kind": "pure",
+		"in": [["a", "A", "float", 0.0], ["b", "B", "float", 0.0]], "out": [["r", "", "float"]]},
+	"max": {"title": "Max", "cat": "Math", "kind": "pure",
+		"in": [["a", "A", "float", 0.0], ["b", "B", "float", 0.0]], "out": [["r", "", "float"]]},
+	"abs": {"title": "Absolute", "cat": "Math", "kind": "pure",
+		"in": [["a", "Value", "float", 0.0]], "out": [["r", "", "float"]]},
+	"round": {"title": "Round", "cat": "Math", "kind": "pure",
+		"in": [["a", "Value", "float", 0.0]], "out": [["r", "", "int"]]},
+	"clamp": {"title": "Clamp", "cat": "Math", "kind": "pure",
+		"in": [["valor", "Value", "float", 0.0], ["min", "Min", "float", 0.0], ["max", "Max", "float", 1.0]],
+		"out": [["r", "", "float"]]},
+	"lerp": {"title": "Lerp", "cat": "Math", "kind": "pure",
+		"in": [["a", "A", "float", 0.0], ["b", "B", "float", 1.0], ["t", "Alpha", "float", 0.5]], "out": [["r", "", "float"]]},
+	"random_float": {"title": "Random Float in Range", "cat": "Math", "kind": "pure",
+		"in": [["min", "Min", "float", 0.0], ["max", "Max", "float", 1.0]], "out": [["r", "", "float"]]},
+	"random_int": {"title": "Random Integer in Range", "cat": "Math", "kind": "pure",
+		"in": [["min", "Min", "int", 0], ["max", "Max", "int", 10]], "out": [["r", "", "int"]]},
+	"to_float": {"title": "To Float", "cat": "Math", "kind": "pure",
+		"in": [["valor", "Value", "any", 0]], "out": [["r", "", "float"]]},
+	"to_int": {"title": "To Integer", "cat": "Math", "kind": "pure",
+		"in": [["valor", "Value", "any", 0]], "out": [["r", "", "int"]]},
 
-	# --- Dados ---------------------------------------------------------------
-	"set_flag": {"title": "Definir Flag", "cat": "Dados", "kind": "action", "in": true, "outs": [""],
-		"params": [["nome", "Flag", "string", "minha_flag"], ["valor", "Ligada", "bool", true]]},
-	"set_var": {"title": "Definir Variável", "cat": "Dados", "kind": "action", "in": true, "outs": [""],
-		"params": [["nome", "Variável", "string", "contador"], ["valor", "Valor", "string", "0"]]},
-	"add_var": {"title": "Somar à Variável", "cat": "Dados", "kind": "action", "in": true, "outs": [""],
-		"params": [["nome", "Variável", "string", "contador"], ["quantia", "Quantia", "float", 1.0]]},
-	"emit_event": {"title": "Enviar Evento", "cat": "Dados", "kind": "action", "in": true, "outs": [""],
-		"params": [["nome", "Nome do evento", "string", "meu_evento"], ["global", "Para todos os grafos", "bool", false]]},
+	# ============================== LOGIC ==============================
+	"eq": {"title": "== Equal", "cat": "Logic", "kind": "pure",
+		"in": [["a", "A", "any", 0], ["b", "B", "any", 0]], "out": [["r", "", "bool"]]},
+	"neq": {"title": "!= Not Equal", "cat": "Logic", "kind": "pure",
+		"in": [["a", "A", "any", 0], ["b", "B", "any", 0]], "out": [["r", "", "bool"]]},
+	"gt": {"title": "> Greater", "cat": "Logic", "kind": "pure",
+		"in": [["a", "A", "float", 0.0], ["b", "B", "float", 0.0]], "out": [["r", "", "bool"]]},
+	"lt": {"title": "< Less", "cat": "Logic", "kind": "pure",
+		"in": [["a", "A", "float", 0.0], ["b", "B", "float", 0.0]], "out": [["r", "", "bool"]]},
+	"gte": {"title": ">= Greater or Equal", "cat": "Logic", "kind": "pure",
+		"in": [["a", "A", "float", 0.0], ["b", "B", "float", 0.0]], "out": [["r", "", "bool"]]},
+	"lte": {"title": "<= Less or Equal", "cat": "Logic", "kind": "pure",
+		"in": [["a", "A", "float", 0.0], ["b", "B", "float", 0.0]], "out": [["r", "", "bool"]]},
+	"and": {"title": "AND", "cat": "Logic", "kind": "pure",
+		"in": [["a", "A", "bool", false], ["b", "B", "bool", false]], "out": [["r", "", "bool"]]},
+	"or": {"title": "OR", "cat": "Logic", "kind": "pure",
+		"in": [["a", "A", "bool", false], ["b", "B", "bool", false]], "out": [["r", "", "bool"]]},
+	"xor": {"title": "XOR", "cat": "Logic", "kind": "pure",
+		"in": [["a", "A", "bool", false], ["b", "B", "bool", false]], "out": [["r", "", "bool"]]},
+	"not": {"title": "NOT", "cat": "Logic", "kind": "pure",
+		"in": [["a", "", "bool", false]], "out": [["r", "", "bool"]]},
+	"select": {"title": "Select", "cat": "Logic", "kind": "pure",
+		"in": [["condicao", "Pick A", "bool", true], ["a", "A", "any", 0], ["b", "B", "any", 0]],
+		"out": [["r", "", "any"]]},
 
-	# --- Avançado ------------------------------------------------------------
-	"set_property": {"title": "Definir Propriedade", "cat": "Avançado", "kind": "action", "in": true, "outs": [""],
-		"params": [["alvo", "Nó (vazio = personagem)", "string", ""], ["propriedade", "Propriedade", "string", "jump_velocity"],
-			["valor", "Valor", "string", "5.0"]]},
-	"call_method": {"title": "Chamar Função", "cat": "Avançado", "kind": "action", "in": true, "outs": [""],
-		"params": [["alvo", "Nó (vazio = personagem)", "string", ""], ["funcao", "Função", "string", ""],
-			["argumento", "Argumento (opcional)", "string", ""]]},
-	"note": {"title": "Nota", "cat": "Organização", "kind": "note", "outs": [],
-		"params": [["texto", "", "text", "Escreva uma anotação aqui..."]]},
-	"set_visible": {"title": "Mostrar/Esconder Nó", "cat": "Avançado", "kind": "action", "in": true, "outs": [""],
-		"params": [["alvo", "Nó", "string", "Visual"], ["visivel", "Visível", "bool", true]]},
+	# ============================== VECTORS / ROTATORS / TRANSFORMS ==============================
+	"make_vec": {"title": "Make Vector", "cat": "Vectors", "kind": "pure",
+		"in": [["x", "X", "float", 0.0], ["y", "Y", "float", 0.0], ["z", "Z", "float", 0.0]], "out": [["r", "", "vector3"]]},
+	"break_vec": {"title": "Break Vector", "cat": "Vectors", "kind": "pure",
+		"in": [["v", "Vector", "vector3", Vector3.ZERO]],
+		"out": [["x", "X", "float"], ["y", "Y", "float"], ["z", "Z", "float"]]},
+	"vec_add": {"title": "Vector + Vector", "cat": "Vectors", "kind": "pure",
+		"in": [["a", "A", "vector3", Vector3.ZERO], ["b", "B", "vector3", Vector3.ZERO]], "out": [["r", "", "vector3"]]},
+	"vec_sub": {"title": "Vector - Vector", "cat": "Vectors", "kind": "pure",
+		"in": [["a", "A", "vector3", Vector3.ZERO], ["b", "B", "vector3", Vector3.ZERO]], "out": [["r", "", "vector3"]]},
+	"vec_scale": {"title": "Vector * Float", "cat": "Vectors", "kind": "pure",
+		"in": [["v", "Vector", "vector3", Vector3.ONE], ["s", "Float", "float", 1.0]], "out": [["r", "", "vector3"]]},
+	"vec_length": {"title": "Vector Length", "cat": "Vectors", "kind": "pure",
+		"in": [["v", "Vector", "vector3", Vector3.ZERO]], "out": [["r", "", "float"]]},
+	"vec_distance": {"title": "Distance", "cat": "Vectors", "kind": "pure",
+		"in": [["a", "A", "vector3", Vector3.ZERO], ["b", "B", "vector3", Vector3.ZERO]], "out": [["r", "", "float"]]},
+	"vec_normalize": {"title": "Normalize", "cat": "Vectors", "kind": "pure",
+		"in": [["v", "Vector", "vector3", Vector3.FORWARD]], "out": [["r", "", "vector3"]]},
+	"make_rot": {"title": "Make Rotator", "cat": "Vectors", "kind": "pure",
+		"in": [["pitch", "Pitch (X)", "float", 0.0], ["yaw", "Yaw (Y)", "float", 0.0], ["roll", "Roll (Z)", "float", 0.0]],
+		"out": [["r", "", "rotator"]]},
+	"break_rot": {"title": "Break Rotator", "cat": "Vectors", "kind": "pure",
+		"in": [["r", "Rotator", "rotator", Vector3.ZERO]],
+		"out": [["pitch", "Pitch (X)", "float"], ["yaw", "Yaw (Y)", "float"], ["roll", "Roll (Z)", "float"]]},
+	"rot_to_dir": {"title": "Get Forward Vector", "cat": "Vectors", "kind": "pure",
+		"in": [["r", "Rotator", "rotator", Vector3.ZERO]], "out": [["v", "Forward", "vector3"]]},
+	"make_transform": {"title": "Make Transform", "cat": "Vectors", "kind": "pure",
+		"in": [["posicao", "Location", "vector3", Vector3.ZERO], ["rotacao", "Rotation", "rotator", Vector3.ZERO],
+			["escala", "Scale", "vector3", Vector3.ONE]], "out": [["t", "", "transform"]]},
+	"break_transform": {"title": "Break Transform", "cat": "Vectors", "kind": "pure",
+		"in": [["t", "Transform", "transform", Transform3D.IDENTITY]],
+		"out": [["posicao", "Location", "vector3"], ["rotacao", "Rotation", "rotator"], ["escala", "Scale", "vector3"]]},
+
+	# ============================== ARRAYS ==============================
+	"make_array": {"title": "Make Array", "cat": "Arrays", "kind": "pure",
+		"in": [["a", "[0]", "any", ""], ["b", "[1]", "any", ""], ["c", "[2]", "any", ""], ["d", "[3]", "any", ""]],
+		"fields": [["quantos", "Item Count", "int", 4]],
+		"out": [["r", "", "array"]]},
+	"array_length": {"title": "Array Length", "cat": "Arrays", "kind": "pure",
+		"in": [["lista", "Array", "array", []]], "out": [["r", "", "int"]]},
+	"array_get": {"title": "Array Get", "cat": "Arrays", "kind": "pure",
+		"in": [["lista", "Array", "array", []], ["indice", "Index", "int", 0]], "out": [["r", "Item", "any"]]},
+	"array_contains": {"title": "Array Contains", "cat": "Arrays", "kind": "pure",
+		"in": [["lista", "Array", "array", []], ["item", "Item", "any", ""]], "out": [["r", "", "bool"]]},
+	"array_add": {"title": "Array Add", "cat": "Arrays", "kind": "exec",
+		"fields": [["nome", "Array Variable", "var", ""]], "in": [["item", "Item", "any", ""]],
+		"out": [THEN, ["tamanho", "New Length", "int"]]},
+	"array_remove": {"title": "Array Remove", "cat": "Arrays", "kind": "exec",
+		"fields": [["nome", "Array Variable", "var", ""]], "in": [["item", "Item", "any", ""]], "out": [THEN]},
+	"array_clear": {"title": "Array Clear", "cat": "Arrays", "kind": "exec",
+		"fields": [["nome", "Array Variable", "var", ""]], "out": [THEN]},
+
+	# ============================== TEXT ==============================
+	"append": {"title": "Append", "cat": "Text", "kind": "pure",
+		"in": [["a", "A", "string", ""], ["b", "B", "string", ""]], "out": [["r", "", "string"]]},
+	"to_string": {"title": "To String", "cat": "Text", "kind": "pure",
+		"in": [["valor", "Value", "any", ""]], "out": [["r", "", "string"]]},
+	"to_name": {"title": "To Name", "cat": "Text", "kind": "pure",
+		"in": [["valor", "Value", "string", ""]], "out": [["r", "", "name"]]},
+	"to_text": {"title": "To Text (translatable)", "cat": "Text", "kind": "pure",
+		"in": [["valor", "Value", "string", ""]], "out": [["r", "", "text"]]},
+	"format_text": {"title": "Format Text", "cat": "Text", "kind": "pure",
+		"in": [["formato", "Format ({0}, {1})", "text", "Health: {0}"], ["a", "{0}", "any", ""], ["b", "{1}", "any", ""]],
+		"out": [["r", "", "text"]]},
+
+	# ============================== CHARACTER (getters) ==============================
+	"self": {"title": "Self (Character)", "cat": "Character", "kind": "pure", "out": [["r", "Character", "object"]]},
+	"get_velocity": {"title": "Get Velocity", "cat": "Character", "kind": "pure", "out": [["r", "Velocity", "vector3"]]},
+	"get_speed": {"title": "Get Speed", "cat": "Character", "kind": "pure", "out": [["r", "Speed (m/s)", "float"]]},
+	"get_position": {"title": "Get Location", "cat": "Character", "kind": "pure", "out": [["r", "Location", "vector3"]]},
+	"get_rotation": {"title": "Get Rotation", "cat": "Character", "kind": "pure", "out": [["r", "Rotation", "rotator"]]},
+	"get_transform": {"title": "Get Transform", "cat": "Character", "kind": "pure", "out": [["r", "Transform", "transform"]]},
+	"is_on_floor": {"title": "Is On Floor", "cat": "Character", "kind": "pure", "out": [["r", "", "bool"]]},
+	"is_falling": {"title": "Is Falling", "cat": "Character", "kind": "pure", "out": [["r", "", "bool"]]},
+	"is_crouching": {"title": "Is Crouching", "cat": "Character", "kind": "pure", "out": [["r", "", "bool"]]},
+	"is_hidden": {"title": "Is Hidden", "cat": "Character", "kind": "pure", "out": [["r", "", "bool"]]},
+	"get_state": {"title": "Get Character State", "cat": "Character", "kind": "pure", "out": [["r", "State", "string"]]},
+	"is_action_pressed": {"title": "Is Input Action Pressed", "cat": "Character", "kind": "pure",
+		"fields": [["acao", "Action", "action", "nt_run"]], "out": [["r", "", "bool"]]},
+
+	# ============================== CHARACTER (actions) ==============================
+	"jump": {"title": "Jump", "cat": "Character", "kind": "exec",
+		"in": [["forca", "Force", "float", 4.6]], "out": [THEN]},
+	"set_speed": {"title": "Set Speeds", "cat": "Character", "kind": "exec",
+		"in": [["andar", "Walk (-1 = keep)", "float", -1.0], ["correr", "Run (-1 = keep)", "float", -1.0],
+			["agachado", "Crouch (-1 = keep)", "float", -1.0]], "out": [THEN]},
+	"set_position": {"title": "Set Location (Teleport)", "cat": "Character", "kind": "exec",
+		"in": [["posicao", "Location", "vector3", Vector3.ZERO]], "out": [THEN]},
+	"set_transform": {"title": "Set Transform", "cat": "Character", "kind": "exec",
+		"in": [["t", "Transform", "transform", Transform3D.IDENTITY]], "out": [THEN]},
+	"set_hidden": {"title": "Set Hidden", "cat": "Character", "kind": "exec",
+		"in": [["escondido", "Hidden", "bool", true]], "out": [THEN]},
+	"input_enable": {"title": "Set Input Enabled", "cat": "Character", "kind": "exec",
+		"in": [["ligado", "Enabled", "bool", true]], "out": [THEN]},
+	"set_respawn": {"title": "Set Respawn Point", "cat": "Character", "kind": "exec",
+		"in": [["salvar_jogo", "Also Save Game (slot, -1 = no)", "int", -1]], "out": [THEN]},
+	"kill": {"title": "Kill Character", "cat": "Character", "kind": "exec",
+		"in": [["motivo", "Reason", "string", "graph"]], "out": [THEN]},
+
+	# ============================== ANIMATION ==============================
+	"on_anim_update": {"title": "Event Update Animation", "cat": "Animation", "kind": "event",
+		"out": [THEN, ["delta", "Delta Seconds", "float"], ["rapidez", "Speed", "float"], ["no_ar", "Is In Air", "bool"]]},
+	"on_anim_state": {"title": "On Animation State Changed", "cat": "Animation", "kind": "event",
+		"out": [THEN, ["estado", "State", "string"]],
+		"fields": [["nome", "Only State (empty = any)", "animstate", ""]]},
+	"get_anim_state": {"title": "Get Animation State", "cat": "Animation", "kind": "pure", "out": [["r", "State", "string"]]},
+	"anim_play_state": {"title": "Play Animation State", "cat": "Animation", "kind": "exec",
+		"in": [["nome", "State (Manual)", "string", ""]], "out": [THEN]},
+	"anim_stop_state": {"title": "Stop Animation State", "cat": "Animation", "kind": "exec",
+		"in": [["nome", "State (Manual)", "string", ""]], "out": [THEN]},
+	"play_anim": {"title": "Play Animation", "cat": "Animation", "kind": "exec",
+		"in": [["animacao", "Animation", "string", ""], ["mistura", "Blend Time (s)", "float", 0.15]], "out": [THEN]},
+	"set_anim_speed": {"title": "Set Animation Play Rate", "cat": "Animation", "kind": "exec",
+		"in": [["velocidade", "Play Rate", "float", 1.0]], "out": [THEN]},
+	"socket_attach": {"title": "Attach to Socket", "cat": "Animation", "kind": "exec",
+		"in": [["socket", "Socket", "string", ""]],
+		"fields": [["cena", "Object Scene", "resource:PackedScene", null]],
+		"out": [THEN, ["objeto", "Spawned Object", "object"]]},
+	"socket_detach": {"title": "Detach from Socket", "cat": "Animation", "kind": "exec",
+		"in": [["socket", "Socket", "string", ""]], "out": [THEN]},
+
+	# ============================== CAMERA ==============================
+	"shake": {"title": "Camera Shake", "cat": "Camera", "kind": "exec",
+		"in": [["forca", "Strength (0-1)", "float", 0.4]], "out": [THEN]},
+	"camera_shake_toggle": {"title": "Set Camera Shake Enabled", "cat": "Camera", "kind": "exec",
+		"in": [["ligado", "Enabled", "bool", true], ["global", "All Cameras", "bool", true]], "out": [THEN]},
+	"stop_shake": {"title": "Stop Camera Shake", "cat": "Camera", "kind": "exec", "out": [THEN]},
+	"camera_focus": {"title": "Camera Focus On", "cat": "Camera", "kind": "exec",
+		"in": [["alvo", "Target (node or path)", "any", ""], ["duracao", "Duration (0 = until release)", "float", 2.0],
+			["forca", "Strength (0-1)", "float", 1.0]], "out": [THEN]},
+	"camera_release": {"title": "Camera Release Focus", "cat": "Camera", "kind": "exec", "out": [THEN]},
+	"camera_framing": {"title": "Set Camera Framing", "cat": "Camera", "kind": "exec",
+		"in": [["distancia", "Offset", "vector3", Vector3(0, 1.5, 5)], ["olhar", "Look Offset", "vector3", Vector3(0, 0.6, 0)],
+			["fov", "FOV (0 = default)", "float", 0.0], ["velocidade", "Blend Speed", "float", 1.5]], "out": [THEN]},
+	"camera_framing_reset": {"title": "Reset Camera Framing", "cat": "Camera", "kind": "exec",
+		"in": [["velocidade", "Blend Speed", "float", 1.5]], "out": [THEN]},
+
+	# ============================== EFFECTS ==============================
+	"print": {"title": "Print String", "cat": "Effects", "kind": "exec",
+		"in": [["texto", "In String", "string", "Hello!"], ["na_tela", "Print to Screen", "bool", true], ["duracao", "Duration (s)", "float", 2.0]],
+		"out": [THEN]},
+	"noise": {"title": "Make Noise", "cat": "Effects", "kind": "exec",
+		"in": [["raio", "Radius (m)", "float", 5.0]], "out": [THEN]},
+	"play_sound": {"title": "Play Sound", "cat": "Effects", "kind": "exec",
+		"in": [["volume", "Volume (dB)", "float", 0.0], ["variacao", "Pitch Variation", "float", 0.1]],
+		"fields": [["som", "Sound", "resource:AudioStream", null]], "out": [THEN]},
+	"spawn_scene": {"title": "Spawn Scene", "cat": "Effects", "kind": "exec",
+		"in": [["deslocamento", "Offset", "vector3", Vector3.ZERO], ["preso", "Attach to Character", "bool", false]],
+		"fields": [["cena", "Scene", "resource:PackedScene", null]],
+		"out": [THEN, ["objeto", "Spawned Object", "object"]]},
+
+	# ============================== ADVANCED ==============================
+	"get_node": {"title": "Get Node by Path", "cat": "Advanced", "kind": "pure",
+		"in": [["caminho", "Path", "string", ""]], "out": [["r", "Node", "object"]]},
+	"is_valid": {"title": "Is Valid", "cat": "Advanced", "kind": "pure",
+		"in": [["alvo", "Object", "object", null]], "out": [["r", "", "bool"]]},
+	"get_property": {"title": "Get Property", "cat": "Advanced", "kind": "pure",
+		"in": [["alvo", "Target (empty = character)", "any", ""], ["propriedade", "Property", "string", "position"]],
+		"out": [["r", "Value", "any"]]},
+	"set_property": {"title": "Set Property", "cat": "Advanced", "kind": "exec",
+		"in": [["alvo", "Target (empty = character)", "any", ""], ["propriedade", "Property", "string", "jump_velocity"],
+			["valor", "Value", "any", "5.0"]], "out": [THEN]},
+	"call_method": {"title": "Call Function", "cat": "Advanced", "kind": "exec",
+		"in": [["alvo", "Target (empty = character)", "any", ""], ["funcao", "Function", "string", ""], ["argumento", "Argument", "any", ""]],
+		"out": [THEN, ["resultado", "Return Value", "any"]]},
+	"set_visible": {"title": "Set Visibility", "cat": "Advanced", "kind": "exec",
+		"in": [["alvo", "Target", "any", "Visual"], ["visivel", "Visible", "bool", true]], "out": [THEN]},
+
+	# ============================== ORGANIZATION ==============================
+	"note": {"title": "Comment", "cat": "Organization", "kind": "note",
+		"fields": [["texto", "", "text", "Write a comment here..."]]},
 }
 
-const CATEGORY_ORDER := ["Eventos", "Fluxo", "Personagem", "Animação", "Câmera", "Efeitos", "Dados", "Avançado", "Organização"]
+const CATEGORY_ORDER := ["Events", "Flow Control", "Variables", "Math", "Logic", "Vectors", "Arrays", "Text",
+	"Character", "Animation", "Camera", "Effects", "Advanced", "Organization"]
 
-## Explicação curta de cada bloco (aparece na busca e ao passar o mouse).
 const DESCRIPTIONS := {
-	"on_start": "Roda uma vez quando o jogo/fase começa.",
-	"on_update": "Roda o tempo todo, a cada quadro. Use com cuidado.",
-	"on_timer": "Roda repetidamente a cada X segundos.",
-	"on_action_pressed": "Quando o jogador aperta um botão (ação de input).",
-	"on_action_released": "Quando o jogador solta um botão.",
-	"on_jump": "Quando o personagem pula.",
-	"on_landed": "Quando o personagem toca o chão depois de cair.",
-	"on_footstep": "A cada passo do personagem.",
-	"on_state": "Quando o personagem muda de estado (parado, correndo, no ar...).",
-	"on_hidden": "Quando o personagem entra num esconderijo.",
-	"on_unhidden": "Quando o personagem sai do esconderijo.",
-	"on_death": "Quando o personagem morre.",
-	"on_respawn": "Quando o personagem renasce no checkpoint.",
-	"on_anim_state": "Quando o personagem troca de estado de animação (Editor de Animações).",
-	"anim_play_state": "Liga um estado de animação com condição Manual (ex.: Puxar objeto, Acenar).",
-	"anim_stop_state": "Desliga um estado de animação Manual.",
-	"socket_attach": "Coloca um objeto (lanterna, chapéu...) preso num socket/osso do personagem.",
-	"socket_detach": "Remove o objeto que estiver no socket.",
-	"on_custom": "Quando alguém envia um evento com este nome (bloco Enviar Evento, Gatilho ou Interagível).",
-	"branch": "Escolhe um caminho: Verdadeiro ou Falso, conforme a condição.",
-	"wait": "Espera alguns segundos antes de continuar.",
-	"sequence": "Executa as saídas em ordem: Primeiro, Depois, Por último.",
-	"do_once": "Deixa passar só na primeira vez.",
-	"random": "Escolhe A ou B aleatoriamente.",
-	"jump": "Faz o personagem pular agora.",
-	"set_speed": "Muda as velocidades de andar/correr/agachado.",
-	"input_enable": "Liga ou desliga os controles do jogador (útil em cenas).",
-	"play_anim": "Toca uma animação do personagem.",
-	"kill": "Mata o personagem (ele renasce no checkpoint).",
-	"noise": "Faz um barulho que atrai inimigos próximos.",
-	"shake": "Treme a câmera (não faz nada se o tremor estiver desligado).",
-	"camera_focus": "A câmera olha para um nó (ex.: revelar um inimigo) por alguns segundos.",
-	"camera_framing": "Troca o enquadramento da câmera com transição suave (ex.: corredor apertado, sala grande).",
-	"camera_framing_reset": "Volta a câmera ao enquadramento padrão.",
-	"set_respawn": "Marca a posição atual do personagem como ponto de renascimento (checkpoint). Slot -1 = não salva o jogo.",
-	"camera_release": "A câmera para de focar e volta a seguir o personagem.",
-	"camera_shake_toggle": "Liga ou desliga o tremor de câmera (ex.: opção de acessibilidade).",
-	"stop_shake": "Para imediatamente um tremor em andamento.",
-	"play_sound": "Toca um som na posição do personagem.",
-	"spawn_scene": "Cria uma cena (partículas, objeto...) perto do personagem.",
-	"print": "Mostra um texto na tela e no Output. Use {nome} para mostrar variáveis.",
-	"set_flag": "Liga/desliga uma flag global (salva no save do jogo).",
-	"set_var": "Define o valor de uma variável deste grafo.",
-	"add_var": "Soma (ou subtrai, com valor negativo) numa variável.",
-	"emit_event": "Envia um evento com nome para este ou para todos os grafos.",
-	"set_property": "Muda qualquer propriedade de um nó (avançado).",
-	"call_method": "Chama uma função de um nó (avançado).",
-	"set_visible": "Mostra ou esconde um nó.",
-	"note": "Anotação para organizar o grafo. Não faz nada no jogo.",
+	"on_start": "Runs once when the game/level starts.",
+	"on_update": "Runs every frame. Provides Delta Seconds (time since last frame).",
+	"on_timer": "Runs repeatedly every X seconds.",
+	"on_action_pressed": "When the player presses an input action.",
+	"on_action_released": "When the player releases an input action.",
+	"on_jump": "When the character jumps.",
+	"on_landed": "When the character hits the ground. Provides the fall speed.",
+	"on_footstep": "On every footstep. Provides whether the character was running.",
+	"on_state": "When the character changes state (idle, run, in air...).",
+	"on_hidden": "When the character becomes hidden.",
+	"on_unhidden": "When the character stops being hidden.",
+	"on_death": "When the character dies.",
+	"on_respawn": "When the character respawns.",
+	"on_custom": "Runs when a Custom Event with this name is called (may carry a value).",
+	"emit_event": "Calls a Custom Event (with optional value) on this graph or on all graphs.",
+	"if": "If/Else: takes a Boolean and continues through True or False.",
+	"sequence": "Runs Then 0, Then 1, Then 2, Then 3 in order, in the same frame.",
+	"wait": "Pauses the flow for some seconds, then continues through Completed.",
+	"do_once": "Lets the flow through only once; blocked until Reset is triggered.",
+	"gate": "Enter only passes to Exit while open. Open opens, Close closes, Toggle switches.",
+	"flip_flop": "Alternates execution between A and B each time it runs.",
+	"for_loop": "Runs Loop Body from First to Last Index (inclusive), then Completed.",
+	"for_each": "Runs Loop Body for each item of the Array, then Completed.",
+	"while_loop": "Runs Loop Body while Condition is true (safety limit: 10000 iterations).",
+	"switch_int": "Continues through the pin matching the number (0-4), otherwise Default.",
+	"switch_string": "Continues through the case whose text equals Selection, otherwise Default.",
+	"switch_state": "Continues through the pin of the character's current state.",
+	"random": "Randomly picks A or B.",
+	"branch": "Ready-made conditions (on floor, crouching, flag...). For free logic use Branch.",
+	"get_var": "Reads a variable of this graph.",
+	"set_var": "Changes a variable of this graph.",
+	"add_var": "Adds (or subtracts, with a negative amount) to a numeric variable.",
+	"get_flag": "Reads a global flag (stored in the save game).",
+	"set_flag": "Turns a global flag on/off.",
+	"eq": "True if A equals B.", "neq": "True if A is different from B.",
+	"gt": "True if A > B.", "lt": "True if A < B.", "gte": "True if A >= B.", "lte": "True if A <= B.",
+	"and": "True if A AND B are true.", "or": "True if A OR B is true.",
+	"xor": "True if exactly one of them is true.", "not": "Inverts: true becomes false and vice versa.",
+	"select": "Returns A or B depending on the condition.",
+	"make_array": "Creates a list from the connected values (use Item Count for the size).",
+	"array_add": "Adds an item to an Array variable.",
+	"self": "Reference to the character itself (Object).",
+	"is_action_pressed": "True while the input action is held down.",
+	"set_hidden": "Makes the character hidden (enemies can't see it) or visible.",
+	"set_position": "Moves the character instantly to a location.",
+	"on_anim_update": "Animation logic: runs every frame to compute variables used by Animation States (condition \"Graph Variable\").",
+	"on_anim_state": "When the character changes animation state.",
+	"anim_play_state": "Turns on an animation state with the Manual condition (e.g. Pull Object).",
+	"anim_stop_state": "Turns off a Manual animation state.",
+	"play_anim": "Plays an animation directly (until animation states switch again).",
+	"socket_attach": "Attaches an object to a socket/bone of the character.",
+	"socket_detach": "Removes whatever is in the socket.",
+	"shake": "Shakes the camera (does nothing if shake is disabled).",
+	"camera_focus": "Makes the camera look at a node for some seconds.",
+	"camera_framing": "Changes the camera framing with a smooth blend.",
+	"print": "Shows a text on screen and in the Output panel.",
+	"noise": "Makes a noise that attracts nearby enemies.",
+	"get_property": "Reads any property of a node (advanced).",
+	"set_property": "Changes any property of a node (advanced).",
+	"call_method": "Calls a function on a node and returns the result (advanced).",
+	"note": "Comment to organize the graph. Does nothing in game.",
 }
 
+
+# --- Queries -----------------------------------------------------------------
 
 static func describe(type: String) -> String:
 	return DESCRIPTIONS.get(type, "")
@@ -203,18 +496,142 @@ static func get_def(type: String) -> Dictionary:
 	return NODES.get(type, {})
 
 
+static func kind_of(type: String) -> String:
+	return str(get_def(type).get("kind", ""))
+
+
+## Has white input pin(s)?
+static func has_input(type: String) -> bool:
+	return kind_of(type) == KIND_EXEC
+
+
+## Left side pins in port order: white input(s) + data inputs.
+static func left_pins(type: String) -> Array:
+	var out: Array = []
+	if has_input(type):
+		out.append_array(get_def(type).get("exec_in", [["exec", "", "exec", null]]))
+	out.append_array(get_def(type).get("in", []))
+	return out
+
+
+## Right side pins in port order.
+static func right_pins(type: String) -> Array:
+	return get_def(type).get("out", [])
+
+
+static func left_index(type: String, pin_name: String) -> int:
+	var pins := left_pins(type)
+	for i in pins.size():
+		if pins[i][0] == pin_name:
+			return i
+	return -1
+
+
+static func right_index(type: String, pin_name: String) -> int:
+	var pins := right_pins(type)
+	for i in pins.size():
+		if pins[i][0] == pin_name:
+			return i
+	return -1
+
+
 static func default_params(type: String) -> Dictionary:
 	var out := {}
-	for p in get_def(type).get("params", []):
+	var def := get_def(type)
+	for f in def.get("fields", []):
+		out[f[0]] = f[3]
+	for p in def.get("in", []):
 		out[p[0]] = p[3]
 	return out
 
 
-static func has_input(type: String) -> bool:
-	return bool(get_def(type).get("in", false))
+static func type_id(t: String) -> int:
+	return TYPE_IDS.get(t, 7)
 
 
-## Converte texto digitado em número/booleano quando possível.
+static func type_color(t: String) -> Color:
+	return TYPE_COLORS.get(t, TYPE_COLORS.any)
+
+
+static func default_for_type(t: String) -> Variant:
+	match t:
+		"bool":
+			return false
+		"float":
+			return 0.0
+		"int", "byte":
+			return 0
+		"string", "text":
+			return ""
+		"name":
+			return &""
+		"vector3", "rotator":
+			return Vector3.ZERO
+		"transform":
+			return Transform3D.IDENTITY
+		"array":
+			return []
+	return null
+
+
+## Can an output pin of type `from` connect to an input of type `to`?
+static func can_connect(from: String, to: String) -> bool:
+	if from == "exec" or to == "exec":
+		return from == to
+	if from == to or from == "any" or to == "any":
+		return true
+	if from in NUMERIC_TYPES and to in NUMERIC_TYPES:
+		return true
+	if to in TEXT_TYPES:
+		return true  # anything converts to text
+	if from in ["vector3", "rotator"] and to in ["vector3", "rotator"]:
+		return true
+	return false
+
+
+## Converts a value to a pin type.
+static func convert_to(v: Variant, t: String) -> Variant:
+	match t:
+		"bool":
+			if typeof(v) == TYPE_STRING:
+				return str(v).strip_edges().to_lower() in ["true", "yes", "1", "verdadeiro", "sim"]
+			return bool(v) if v != null else false
+		"float":
+			if typeof(v) == TYPE_STRING:
+				return str(v).to_float()
+			if typeof(v) in [TYPE_INT, TYPE_FLOAT, TYPE_BOOL]:
+				return float(v)
+			return 0.0
+		"int":
+			if typeof(v) == TYPE_STRING:
+				return str(v).to_int()
+			if typeof(v) in [TYPE_INT, TYPE_FLOAT, TYPE_BOOL]:
+				return int(v)
+			return 0
+		"byte":
+			return clampi(int(convert_to(v, "int")), 0, 255)
+		"string":
+			return "" if v == null else str(v)
+		"text":
+			return "" if v == null else TranslationServer.translate(str(v))
+		"name":
+			return StringName("" if v == null else str(v))
+		"vector3", "rotator":
+			return parse_vector3(v)
+		"array":
+			if v is Array:
+				return v
+			return [] if v == null or str(v) == "" else [v]
+		"transform":
+			if v is Transform3D:
+				return v
+			if v is Node3D:
+				return (v as Node3D).global_transform
+			return Transform3D.IDENTITY
+	return v
+
+
+## Converts typed text into number/bool when possible.
 static func parse_value(v: Variant) -> Variant:
 	if typeof(v) != TYPE_STRING:
 		return v
@@ -224,9 +641,9 @@ static func parse_value(v: Variant) -> Variant:
 	if s.is_valid_float():
 		return s.to_float()
 	var low := s.to_lower()
-	if low in ["true", "verdadeiro", "sim"]:
+	if low in ["true", "yes", "verdadeiro", "sim"]:
 		return true
-	if low in ["false", "falso", "não", "nao"]:
+	if low in ["false", "no", "falso", "não", "nao"]:
 		return false
 	return s
 
@@ -234,8 +651,10 @@ static func parse_value(v: Variant) -> Variant:
 static func parse_vector3(v: Variant) -> Vector3:
 	if v is Vector3:
 		return v
-	var parts := str(v).split(",")
+	if v == null:
+		return Vector3.ZERO
+	var parts := str(v).replace("(", "").replace(")", "").split(",")
 	var out := Vector3.ZERO
-	for i in min(parts.size(), 3):
+	for i in mini(parts.size(), 3):
 		out[i] = parts[i].strip_edges().to_float()
 	return out

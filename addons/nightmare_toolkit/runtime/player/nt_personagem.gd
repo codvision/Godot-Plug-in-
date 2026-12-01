@@ -589,7 +589,25 @@ func _anim_condition(st: CSAnimState) -> bool:
 			return state == State.DEAD
 		"manual":
 			return _manual_anim_states.has(st.state_name)
+		"variable":
+			var r := _get_behavior_runner()
+			var on := r != null and bool(r.call("get_var", st.variable_name, false))
+			return on != st.invert_variable
 	return false
+
+
+var _behavior_runner_cache: Node
+
+
+## The Behavior node (NTBehaviorRunner) of this character, used by animation logic.
+func _get_behavior_runner() -> Node:
+	if _behavior_runner_cache and is_instance_valid(_behavior_runner_cache):
+		return _behavior_runner_cache
+	for c in get_children():
+		if c.has_method("get_var") and c.has_method("send_event"):
+			_behavior_runner_cache = c
+			return c
+	return null
 
 
 func _on_anim_finished(anim_name: StringName) -> void:

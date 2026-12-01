@@ -1,15 +1,16 @@
 @tool
 class_name NTBehaviorGraph
 extends Resource
-## Grafo de Comportamento: a lógica visual de um personagem (ou de qualquer nó).
-## Edite pelo painel inferior "Comportamento" do editor.
-## Pode ficar embutido na cena ou salvo como arquivo .tres para reutilizar.
+## Behavior Graph: the visual logic of a character (or any node).
+## Edit it in the "Behavior" bottom panel or in the Character Configurator.
+## It can be embedded in the scene or saved as a .tres file to reuse.
 
-## Variáveis iniciais do grafo (nome -> valor). Lidas/escritas pelos blocos
-## "Definir Variável", "Somar à Variável" e pela condição "variável".
+## Graph variables: name -> default value.
 @export var variables: Dictionary = {}
+## Graph variable types: name -> type ("bool", "float", "int", "string", "vector3"...).
+@export var variable_types: Dictionary = {}
 
-@export_group("Dados internos (edite pelo painel Comportamento)")
+@export_group("Internal data (edit in the Behavior panel)")
 @export var nodes: Array[Dictionary] = []
 @export var connections: Array[Dictionary] = []
 
@@ -31,31 +32,72 @@ func add_node(type: String, pos: Vector2, params: Dictionary = {}) -> String:
 	return id
 
 
+func get_node_type(id: String) -> String:
+	for d in nodes:
+		if str(d.get("id", "")) == id:
+			return str(d.get("type", ""))
+	return ""
+
+
+## Connects by port index (low level).
 func connect_nodes(from_id: String, from_port: int, to_id: String, to_port: int = 0) -> void:
 	connections.append({"from": from_id, "from_port": from_port, "to": to_id, "to_port": to_port})
 
 
-## Grafo inicial com exemplos, usado pelo "Molde de Personagem".
+## Connects by pin name, e.g. connect_pins(a, "then", b, "exec") or (cmp, "r", br, "condicao").
+func connect_pins(from_id: String, from_pin: String, to_id: String, to_pin: String = "exec") -> void:
+	var fp := NTBehaviorLibrary.right_index(get_node_type(from_id), from_pin)
+	var tp := NTBehaviorLibrary.left_index(get_node_type(to_id), to_pin)
+	if fp >= 0 and tp >= 0:
+		connect_nodes(from_id, fp, to_id, tp)
+
+
+func add_variable(var_name: String, type: String, default: Variant) -> void:
+	variables[var_name] = default
+	variable_types[var_name] = type
+
+
+## Starter graph with examples (used when creating a character).
 static func create_starter() -> NTBehaviorGraph:
 	var g := NTBehaviorGraph.new()
-	g.variables = {"passos": 0}
+	g.add_variable("steps", "int", 0)
+	g.add_variable("is_running", "bool", false)
+
+	# BeginPlay -> Print String
 	var a := g.add_node("on_start", Vector2(0, 0))
-	var b := g.add_node("print", Vector2(260, 0), {"texto": "Personagem pronto!", "duracao": 1.5})
-	g.connect_nodes(a, 0, b)
+	var b := g.add_node("print", Vector2(300, 0), {"texto": "Character ready!", "duracao": 1.5})
+	g.connect_pins(a, "then", b)
 
-	var c := g.add_node("on_landed", Vector2(0, 220), {"queda_min": 7.0})
-	var d := g.add_node("shake", Vector2(260, 220), {"forca": 0.3})
-	g.connect_nodes(c, 0, d)
+	# On Landed -> (Fall Speed > 7) -> Branch -> Camera Shake
+	var c := g.add_node("on_landed", Vector2(0, 220))
+	var cmp := g.add_node("gt", Vector2(300, 300), {"b": 7.0})
+	var br := g.add_node("if", Vector2(560, 220))
+	var sh := g.add_node("shake", Vector2(820, 200), {"forca": 0.3})
+	g.connect_pins(c, "velocidade_queda", cmp, "a")
+	g.connect_pins(cmp, "r", br, "condicao")
+	g.connect_pins(c, "then", br)
+	g.connect_pins(br, "true", sh)
 
-	var e := g.add_node("on_hidden", Vector2(0, 400))
-	var f := g.add_node("print", Vector2(260, 400), {"texto": "Escondido...", "duracao": 1.0})
-	g.connect_nodes(e, 0, f)
+	# On Footstep -> Increment steps -> Branch(steps == 50) -> Print "You took {0} steps."
+	var f := g.add_node("on_footstep", Vector2(0, 480))
+	var inc := g.add_node("add_var", Vector2(300, 480), {"nome": "steps", "quantia": 1.0})
+	var eq := g.add_node("eq", Vector2(560, 600), {"b": 50})
+	var br2 := g.add_node("if", Vector2(820, 480))
+	var fmt := g.add_node("format_text", Vector2(820, 660), {"formato": "You took {0} steps."})
+	var pr := g.add_node("print", Vector2(1100, 480))
+	var get_steps := g.add_node("get_var", Vector2(300, 680), {"nome": "steps"})
+	g.connect_pins(f, "then", inc)
+	g.connect_pins(inc, "then", br2)
+	g.connect_pins(get_steps, "valor", eq, "a")
+	g.connect_pins(eq, "r", br2, "condicao")
+	g.connect_pins(get_steps, "valor", fmt, "a")
+	g.connect_pins(fmt, "r", pr, "texto")
+	g.connect_pins(br2, "true", pr)
 
-	var h := g.add_node("on_footstep", Vector2(0, 600))
-	var i := g.add_node("add_var", Vector2(260, 600), {"nome": "passos", "quantia": 1.0})
-	var j := g.add_node("branch", Vector2(540, 600), {"condicao": "variável", "nome": "passos", "operador": "==", "valor": "50"})
-	var k := g.add_node("print", Vector2(840, 600), {"texto": "Você já deu {passos} passos.", "duracao": 2.0})
-	g.connect_nodes(h, 0, i)
-	g.connect_nodes(i, 0, j)
-	g.connect_nodes(j, 0, k)
+	# Animation logic: Event Update Animation -> Set is_running = Is Input Action Pressed(nt_run)
+	var au := g.add_node("on_anim_update", Vector2(0, 880))
+	var setv := g.add_node("set_var", Vector2(300, 880), {"nome": "is_running"})
+	var pressed := g.add_node("is_action_pressed", Vector2(40, 1020), {"acao": "nt_run"})
+	g.connect_pins(au, "then", setv)
+	g.connect_pins(pressed, "r", setv, "valor")
 	return g
