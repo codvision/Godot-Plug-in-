@@ -248,14 +248,20 @@ func _update_timers(delta: float) -> void:
 
 
 func _update_facing(input_dir: Vector3, delta: float) -> void:
-	if input_dir.length() > 0.1:
-		facing = facing.slerp(input_dir.normalized(), clamp(turn_speed * delta, 0.0, 1.0)).normalized()
+	# Gira só no eixo vertical, por ângulo (estável mesmo virando 180°).
+	var flat_input := NTUtil.flat(input_dir)
+	if flat_input.length() > 0.1:
+		var cur_yaw := atan2(facing.x, facing.z)
+		var target_yaw := atan2(flat_input.x, flat_input.z)
+		var yaw := lerp_angle(cur_yaw, target_yaw, clamp(turn_speed * delta, 0.0, 1.0))
+		facing = Vector3(sin(yaw), 0.0, cos(yaw))
 	var node: Node3D = visual_root if visual_root else self
-	if facing.length() > 0.01:
-		var target_basis := Basis.looking_at(facing, Vector3.UP)
+	var flat_facing := NTUtil.flat(facing)
+	if flat_facing.length() > 0.01:
+		# A frente do modelo é -Z: gira para que -Z aponte para "facing".
+		var look_yaw := atan2(-flat_facing.x, -flat_facing.z)
 		var keep_scale := node.global_basis.get_scale()
-		var rot := node.global_basis.orthonormalized().slerp(target_basis, clamp(turn_speed * delta, 0.0, 1.0))
-		node.global_basis = rot * Basis.from_scale(keep_scale)
+		node.global_basis = Basis(Vector3.UP, look_yaw) * Basis.from_scale(keep_scale)
 
 
 func _process_landing() -> void:

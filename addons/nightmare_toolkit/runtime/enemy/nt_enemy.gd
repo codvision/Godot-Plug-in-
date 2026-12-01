@@ -356,8 +356,13 @@ func _face(dir: Vector3, delta: float) -> void:
 	dir = NTUtil.flat(dir)
 	if dir.length() < 0.01:
 		return
-	var target := Basis.looking_at(dir.normalized(), Vector3.UP)
-	global_basis = global_basis.orthonormalized().slerp(target, clamp(turn_speed * delta, 0.0, 1.0))
+	# Gira só no eixo vertical, por ângulo (estável mesmo virando 180°). Frente = -Z.
+	var fwd := -global_basis.z
+	var cur_yaw := atan2(-fwd.x, -fwd.z)
+	var target_yaw := atan2(-dir.x, -dir.z)
+	var yaw := lerp_angle(cur_yaw, target_yaw, clamp(turn_speed * delta, 0.0, 1.0))
+	var keep_scale := global_basis.get_scale()
+	global_basis = Basis(Vector3.UP, yaw) * Basis.from_scale(keep_scale)
 
 
 func _look_around(delta: float) -> void:
