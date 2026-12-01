@@ -1,198 +1,191 @@
-# Nightmare Toolkit para Godot 4
+# Nightmare Toolkit for Godot 4
 
-Plugin para Godot 4.2+ (pensado para o 4.4) focado em três peças para jogos 3D de terror e plataforma com câmera lateral:
+A Godot 4.2+ plugin (built for 4.4) focused on three nodes for 3D horror/platformer games with a side-view camera:
 
-| Nó | O que é |
+| Node | What it is |
 |---|---|
-| **`CharacterSystem`** | O personagem jogável completo, com janela de configuração (2 cliques) |
-| **`CSCamera`** | A câmera que segue o personagem |
-| **`NTEnemy`** | O inimigo que vê, ouve, patrulha e persegue |
+| **`CharacterSystem`** | A complete playable character with a visual configuration window (double-click) |
+| **`CSCamera`** | The camera that follows the character |
+| **`NTEnemy`** | An enemy that sees, hears, patrols and chases |
 
-Os demais recursos do plugin existem para **complementar** esses três: lógica em blocos, morte e renascimento, barulho, ferramentas do editor.
+Everything else in the plugin supports these three: visual scripting (Behavior Graph), animation states and bone sockets, death/respawn, noise, editor tools.
 
 ---
 
-## Instalação
+## Installation
 
-1. Copie a pasta `addons/nightmare_toolkit` para o seu projeto. Ao atualizar, **cole por cima** da pasta antiga, substituindo os arquivos.
-2. Vá em **Projeto → Configurações do Projeto → Plugins** e ative **Nightmare Toolkit**.
-3. Ao ativar, o plugin:
-   - registra os autoloads `NTGame` (morte, renascimento, flags, save) e `NTNoise` (barulho);
-   - cria os controles `nt_*` (teclado + controle);
-   - adiciona configurações em **nightmare_toolkit/**;
-   - abre o dock **Nightmare** e o painel inferior **Comportamento**.
+1. Copy `addons/nightmare_toolkit` into your project. When updating, **paste over** the old folder and replace the files. If an update removed files, delete them manually.
+2. **Project → Project Settings → Plugins** → enable **Nightmare Toolkit**.
+3. Enabling the plugin:
+   - registers the `NTGame` autoload (death, respawn, flags, save) and the `NTNoise` autoload (noise);
+   - creates the `nt_*` input actions (keyboard + gamepad);
+   - adds settings under **nightmare_toolkit/**;
+   - opens the **Nightmare** dock and the **Behavior** bottom panel.
 
-> Este repositório também é um projeto Godot pronto: rode `demo/demo_level.tscn`.
+> This repository is also a ready Godot project: run `demo/demo_level.tscn`.
 
 ---
 
 ## 🧍 CharacterSystem
 
-### Adicionar
-No **+** (Adicionar Nó), pesquise **`CharacterSystem`**. Também dá para usar o botão **"Character System"** do dock. O nó **se monta sozinho** com colisão, visual provisório, animações, câmera (se a cena não tiver uma) e Comportamento.
+### Add it
+**+ (Add Node)** → search **`CharacterSystem`**, or use the **Character System** button in the dock. The node **builds itself**: collision, placeholder visual, AnimationPlayer, camera (if the scene has none) and Behavior.
 
-### O que ele faz
-- Anda, corre, agacha (silencioso) e anda em profundidade (W/S).
-- Pula com tolerância na beirada e pulo antecipado, e a queda é mais pesada.
-- **Agarra bordas** e sobe.
-- Faz **barulho** nos passos e quedas, e o `NTEnemy` ouve.
-- Pode ficar **escondido**: `set_hide_source(fonte, true)`. Enquanto isso, os inimigos não o veem.
-- Morte por queda (opcional).
-- Sons de passo, pulo, aterrissar e morte.
-- Animação para cada estado.
-- **Habilidades liga/desliga:** correr, pular, agachar, agarrar bordas, fazer barulho.
+### What it does
+- Moves: walk, run, crouch (silent), depth movement (W/S).
+- Jumps with coyote time and jump buffer, with heavier falls.
+- **Ledge grab** and climb.
+- **Noise** on footsteps and landings, which `NTEnemy` can hear.
+- Can be **hidden** from enemies: `set_hide_source(source, true)` or the **Set Hidden** node.
+- Optional fall death.
+- Footstep/jump/land/death sounds.
+- **Ability toggles:** run, jump, crouch, ledges, noise.
 
-### Configurador (clique 2 vezes no nó)
-- **Componentes** (esquerda): clique num item para ver os **detalhes dele**. Há botões **+** para repor peças e **Trocar Modelo 3D** (.glb/.fbx/.blend), que conecta as animações do modelo sozinho.
-- **Visualização 3D** (centro): gire com o mouse. A cápsula verde é a colisão e a seta azul é a frente.
-- **Comportamento** (centro): o editor de blocos.
-- **Detalhes** (direita): opções de cada componente, com dica ⓘ em português.
+### Character Configurator (double-click the node)
+| Left: **Components** | Center: **Viewport / Behavior** | Right: **Details** |
+|---|---|---|
+| Click a component to see its details; **+** buttons; **Swap 3D Model** | Orbitable 3D preview (green capsule = collision, blue arrow = front) and the graph editor | Options of the selected component, with ⓘ tooltips |
 
-| Componente | Detalhes |
+| Component | Details |
 |---|---|
-| Personagem | Habilidades, movimento, pulo, agachar, bordas, barulho, controles, sons |
-| Colisão | Altura e largura do corpo |
-| Visual / Modelo | Tamanho, rotação e altura do modelo |
-| Animações | Animação de cada situação, loop, velocidade |
-| Câmera | Todas as opções da CSCamera |
-| Comportamento | Ligar/desligar, abrir grafo, variáveis |
+| Character | Abilities, movement, jump, crouch, ledges, noise, controls, sounds |
+| Collision | Body height and width |
+| Visual / Model | Model size, rotation and height |
+| Animations | Simple per-state mapping, or open the **Animation Editor** |
+| Camera | All CSCamera options |
+| Behavior | Enable, debug log, open graph, variables |
 
-Na barra de cima ficam Desfazer/Refazer, Salvar cena e ▶ Testar cena.
+Top bar: Undo/Redo, Save Scene, ▶ Play Scene, 🎞 Animations & Sockets.
 
-### 🎞 Editor de Animações (estados e sockets)
-Abra pelo Configurador: botão **"🎞 Animações e Sockets"** na barra de cima, ou clique no componente **Animações**.
+### 🎞 Animation Editor
+**Animation States:** add as many as you want. Each state has:
+- a **name** (e.g. "Pull Object");
+- an **animation**;
+- **when to play**: Idle, Walking, Running, Walking in depth, Turning, Crouch idle/walk, Jumping, Falling, Landing, Hanging, Climbing, Hidden, Dead, Always, **Manual** (from graph/code) or **Graph Variable is true**;
+- **loop**, **speed**, **blend time** and **play to end**.
 
-**Estados de Animação:** crie quantos estados quiser. Cada estado tem:
-- **Nome** (ex.: "Puxar objeto", "Virado para o lado", "Acenar");
-- **Animação** a tocar;
-- **Quando tocar**: Parado, Andando, Correndo, Andando em profundidade, Virando de lado, Agachado parado/andando, Pulando (subindo), Caindo, Aterrissando, Pendurado, Subindo a borda, Escondido, Morto, Sempre, ou **Manual** (pelo grafo ou código);
-- **Loop**, **velocidade**, **transição** e **tocar até o fim**.
+**The list order is the priority**: the first state whose condition is true plays.
 
-A **ordem da lista é a preferência**: o primeiro estado cuja condição for verdadeira é o que toca. Por isso, coloque estados especiais (Manual, Morto, Pendurado) no topo e "Parado" no fim.
+- **Create Default States** builds the basic list and guesses animations by name.
+- **📥 Import Animations** binds animations from other files (e.g. Mixamo FBX *Without Skin*) to the character skeleton:
+  - asks **who the animations belong to**;
+  - shows bone compatibility (`65/65 ✔`);
+  - options: in place, rotations only, keep hips height, auto-create states;
+  - saves to `<name>_animations.res`.
+- **Sockets:** attach objects to bones.
+  1. Click **+ New Socket**.
+  2. Pick the bone.
+  3. Pick the object.
+  4. Adjust position, rotation and size.
 
-- **"Criar estados padrão"** monta a lista básica e tenta achar sozinho a animação certa pelo nome (idle, walk, run, jump, fall...).
-- A visualização 3D toca a animação selecionada, com play/pause e linha do tempo.
-- Estados **Manuais** são ligados pelo bloco **"Tocar Estado de Animação"** e desligados por **"Parar Estado de Animação"**. Em código: `personagem.play_anim_state("Puxar objeto")` e `stop_anim_state(...)`.
-- Há também o evento **"Ao Mudar Animação"** e a condição **"animação atual é"** no grafo.
+  In game: **Attach to Socket** / **Detach from Socket** nodes, or `attach_to_socket("Hand", scene)`.
 
-**📥 Importar Animações (Mixamo e outros arquivos):** use quando as animações estão em arquivos separados, cada uma com o **próprio esqueleto** (ex.: Mixamo baixado como FBX *Without Skin*). No Editor de Animações, aba Estados, clique em **"📥 Importar Animações"**:
-1. A janela pergunta **a quem pertencem as animações** e mostra o personagem e o esqueleto que vão recebê-las.
-2. Adicione **arquivos** ou uma **pasta inteira**. Também dá para incluir as animações que vieram no próprio modelo.
-3. A coluna **"Ossos compatíveis"** mostra quantos ossos batem (ex.: `65/65 ✔`). Nomes como `mixamorig:Hips`, `mixamorig_Hips` e `Hips` são reconhecidos como o mesmo osso.
-4. Renomeie, marque o loop e clique em **Importar e vincular**.
+**Animation logic:**
+1. In the graph, use **Event Update Animation** to compute Boolean variables (e.g. `is_running`).
+2. Create animation states with the condition **Graph Variable is true**.
 
-O que a importação faz:
-- Os caminhos dos ossos são **religados ao esqueleto do personagem**.
-- As animações vão para um AnimationPlayer próprio do personagem (`Animacoes`) e ficam salvas em `<nome>_animacoes.res`, ao lado da cena.
-- Opções:
-  - **No lugar:** o quadril não anda sozinho.
-  - **Só rotações:** bom para animações de outro personagem.
-  - **Manter sobe/desce do quadril.**
-  - **Criar estados automaticamente:** acha "Idle", "Walking", "Running", "Jump"... pelo nome.
-- Reimportar com o mesmo nome **substitui** a animação.
+---
 
-**Sockets (objetos presos em ossos):** na aba **Sockets**:
-1. Clique em **"+ Novo socket"**. O plugin tenta achar a mão direita sozinho.
-2. Escolha o **osso**.
-3. Escolha o **objeto** (.tscn, .glb, .fbx, .obj).
-4. Ajuste a posição, a rotação e o tamanho.
+## 🧩 Behavior Graph (visual scripting)
 
-O objeto acompanha a animação no editor e no jogo.
+Open it from the **Behavior** bottom panel or the Configurator tab.
 
-- **No jogo:** use os blocos **"Colocar Objeto no Socket"** e **"Tirar Objeto do Socket"**. Em código: `personagem.attach_to_socket("Mao", cena)` e `detach_from_socket("Mao")`.
-- **Depois de trocar o modelo 3D:** clique em **"Reconectar ao esqueleto"**. No jogo, isso também é feito automaticamente.
-- Sockets precisam de um modelo **com esqueleto** (Skeleton3D).
+### Wires and pins
+- **White wires = execution**: events → actions.
+- **Colored wires = data**, colored by type:
+
+| Type | Color | Holds |
+|---|---|---|
+| Boolean | 🔴 red | true / false |
+| Byte | 🟢 dark green | integer 0–255 |
+| Integer | 🩵 cyan | whole numbers |
+| Float | 🍏 light green | decimals |
+| Name | 🟣 lilac | identifiers (bones, tags) |
+| String | 🩷 magenta | plain text |
+| Text | 🌸 pink | translatable UI text |
+| Vector | 🟡 yellow | X, Y, Z |
+| Rotator | 🟪 purple | Pitch, Yaw, Roll |
+| Transform | 🟠 orange | location + rotation + scale |
+| Object Reference | 🔷 light blue | a node |
+| Array | ⬜ | a list of values |
+
+- Unconnected inputs show an **editable default value** on the node, which hides when you connect a wire.
+- Connections are type-checked. Numbers connect to each other, and anything connects to text.
+- **Pure nodes** (green title, no white pins) are computed on demand: math, logic, getters.
+
+### Nodes
+| Category | Nodes |
+|---|---|
+| **Events** | Event BeginPlay, Event Tick (Delta), Every X Seconds, Input Action Pressed/Released, On Jumped, On Landed (Fall Speed), On Footstep, On State Changed, On Hidden/Unhidden, On Death, On Respawn, Custom Event / Call Custom Event (with value) |
+| **Flow Control** | **Branch**, **Sequence** (Then 0–3), **FlipFlop**, **ForLoop**, **ForEachLoop**, **WhileLoop**, **Delay**, **DoOnce** (with Reset), **Gate** (Enter/Open/Close/Toggle), **Switch on Int / String / Character State**, Random Branch, Quick Condition |
+| **Variables** | **Get / Set** (from the **My Variables** panel), Increment Variable, Get/Set Global Flag |
+| **Math** | Add, Subtract, Multiply, Divide, Modulo, Min, Max, Absolute, Round, Clamp, Lerp, Random Float/Integer, To Float, To Integer |
+| **Logic** | == != > < >= <=, **AND, OR, XOR, NOT**, Select |
+| **Vectors** | Make/Break Vector, Vector + − ×, Length, Distance, Normalize, Make/Break Rotator, Get Forward Vector, Make/Break Transform |
+| **Arrays** | Make Array, Length, Get, Contains, Add, Remove, Clear |
+| **Text** | Append, To String, To Name, To Text, Format Text |
+| **Character** | Self, Get Velocity/Speed/Location/Rotation/Transform, Is On Floor/Falling/Crouching/Hidden, Get Character State, Is Input Action Pressed, Jump, Set Speeds, Set Location, Set Transform, Set Hidden, Set Input Enabled, Set Respawn Point, Kill Character |
+| **Animation** | Event Update Animation, On Animation State Changed, Get Animation State, Play/Stop Animation State, Play Animation, Set Animation Play Rate, Attach to/Detach from Socket |
+| **Camera** | Camera Shake, Set Camera Shake Enabled, Stop Camera Shake, Camera Focus On, Camera Release Focus, Set/Reset Camera Framing |
+| **Effects** | Print String, Make Noise, Play Sound, Spawn Scene |
+| **Advanced** | Get Node by Path, Is Valid, Get/Set Property, Call Function, Set Visibility |
+| **Organization** | Comment |
+
+### Editor features
+- **My Variables** panel: create typed variables (Boolean, Integer, Float, Vector...), then use **Get ▸** / **Set ▸** or search "Get name".
+- **Right click** or **drag a wire into empty space** opens the node search. The search only shows nodes compatible with the wire type and connects automatically. This works from inputs too.
+- Ctrl+C/V/D, Delete, **Ctrl+Z**.
+- ⚠ warnings on unconnected nodes.
+- Frame All and a minimap.
+- Save the graph as a reusable `.tres` file.
+- **● LIVE:** run the game (F5) and executing nodes light up.
+
+**Example:** `On Landed` → (Fall Speed `>` 7) → `Branch` → True → `Camera Shake`
 
 ---
 
 ## 🎥 CSCamera
-
-- Segue com suavidade, igual em qualquer FPS, e olha à frente do movimento.
-- **Não pula junto:** só acompanha quando o chão muda de altura ou o personagem escala.
-- **Reage ao personagem:** aproxima quando ele agacha ou se esconde, e abre a visão quando corre.
-- **Zona morta** opcional, **limites de área** e balanço de câmera na mão.
-- **Desviar de paredes** (desligado por padrão, por causa de paredes invisíveis).
-- **Enquadramento** trocável durante o jogo: `set_framing(distancia, olhar, fov)` e `reset_framing()`.
-- **Foco:** `focus_on(no, segundos)` e `release_focus()`.
-- **Tremor:**
-  - Para tremer: `shake(0.5)` ou `get_tree().call_group("nt_camera", "shake", 0.5)`.
-  - Para desligar numa câmera: `shake_enabled = false`, ou `shake_intensity` para enfraquecer.
-  - Para desligar em todas as câmeras: `CSCamera.set_shake_globally(false)` ou a configuração `nightmare_toolkit/camera/shake_enabled`.
-
----
+- Smooth follow, the same at any FPS, with look-ahead.
+- **Does not bob with jumps** (it follows ground changes and climbs).
+- Reacts to the character: closer when crouching or hidden, wider FOV when running.
+- Optional dead zone, bounds and handheld sway.
+- Wall avoidance (off by default because of invisible front walls).
+- `set_framing()` / `reset_framing()`.
+- `focus_on(node, seconds)` / `release_focus()`.
+- **Camera shake:**
+  - shake with `shake(0.5)` or `get_tree().call_group("nt_camera", "shake", 0.5)`;
+  - disable per camera with `shake_enabled = false`, or weaken it with `shake_intensity`;
+  - disable globally with `CSCamera.set_shake_globally(false)` or the project setting `nightmare_toolkit/camera/shake_enabled`.
 
 ## 👹 NTEnemy
+States: `IDLE → PATROL → INVESTIGATE → CHASE → SEARCH → RETURN`, then `CATCH`.
+- **Sight:** cone, range and line of sight blocked by walls, plus close-range sensing.
+- **Suspicion meter:** investigates first, then chases.
+- **Hearing:** footsteps and any `NTNoise.emit_noise()`.
+- Can't see a hidden character, unless it hid while being chased.
+- Patrols a `Path3D` (loop or ping-pong), with an optional `NavigationAgent3D`.
+- Catching the player calls `NTGame.kill_player()`, which fades and respawns.
+- **Editor gizmos:** sight cone and hearing radius in the viewport.
+- `debug_label` shows the state and suspicion above the enemy.
 
-Estados: `IDLE → PATROL → INVESTIGATE → CHASE → SEARCH → RETURN` e `CATCH`.
+## ⚙️ Support systems
+- **`NTGame`:** death with fade, respawn point (`set_respawn_point()` or the **Set Respawn Point** node), progress flags, `save_game()` / `load_game()`.
+- **`NTNoise`:** `NTNoise.emit_noise(position, radius)`.
+- **Settings** (`nightmare_toolkit/`): reload scene on death, death/fade times, global camera shake, debug drawing.
+- The autoloads are repaired automatically when the plugin folder is replaced.
 
-- **Visão:** cone, alcance e linha de visão bloqueada por paredes, além de percepção de perto.
-- **Medidor de suspeita:** primeiro investiga, depois persegue. Correr ou estar perto enche o medidor mais rápido.
-- **Audição:** ouve os passos e quedas do CharacterSystem e qualquer `NTNoise.emit_noise()`.
-- Não vê o personagem escondido, a não ser que ele se esconda na frente do inimigo durante a perseguição.
-- Patrulha por `Path3D` (em loop ou ida e volta), com `NavigationAgent3D` opcional.
-- Ao alcançar o personagem, chama `NTGame.kill_player()`, que faz fade e renascimento.
-- **No editor:** o cone de visão e o raio de audição aparecem desenhados no viewport.
-- `debug_label` mostra o estado e a suspeita em cima da cabeça.
+## 🛠️ Nightmare dock
+- **Create:** Character System, Enemy + Patrol, Camera (CSCamera).
+- **Character Template:** a reusable `.tscn`, or Add Behavior to Selected.
+- **Level design:** Snap to Floor, Align Depth.
+- **Validate Scene:** catches common mistakes. Double-click an item to select the node.
 
----
-
-## 🧩 Grafo de Comportamento (lógica sem código)
-
-Fica no painel inferior **Comportamento** ou na aba do Configurador.
-
-**Blocos:**
-- **Eventos:** Ao Iniciar, A Cada Quadro, A Cada X Segundos, Ao Apertar/Soltar Botão, Ao Pular, Ao Aterrissar, Ao Dar Passo, Ao Mudar Estado, Ao Se Esconder/Sair, Ao Morrer, Ao Renascer, Ao Receber Evento.
-- **Fluxo:** Se (no chão, agachado, escondido, correndo, estado é, flag, variável, chance), Esperar, Sequência, Só Uma Vez, Aleatório.
-- **Personagem:** Fazer Pular, Definir Velocidades, Ligar/Desligar Controles, Tocar Animação, **Salvar Ponto de Renascimento**, Matar Personagem.
-- **Câmera:** Tremer, Ligar/Desligar Tremor, Parar Tremor, Focar, Voltar ao Normal, **Mudar Enquadramento**, Enquadramento Padrão.
-- **Efeitos:** Fazer Barulho, Tocar Som, Criar Cena, Mostrar Mensagem.
-- **Dados:** Definir Flag, Definir/Somar Variável, Enviar Evento.
-- **Avançado:** Definir Propriedade, Chamar Função, Mostrar/Esconder Nó.
-- **Organização:** Nota.
-
-**Editor de blocos:**
-- Busca de blocos pelo clique direito.
-- Arrastar um fio até o vazio cria o bloco já ligado.
-- Ctrl+C/V/D, Ctrl+Z.
-- Avisos ⚠ em blocos soltos.
-- Variáveis, "Ver tudo" e minimapa.
-- Salvar o grafo como `.tres` reutilizável.
-- **● AO VIVO:** com o jogo rodando (F5), os blocos acendem quando executam.
-
----
-
-## ⚙️ Sistemas de apoio
-
-**`NTGame`:**
-- morte com fade;
-- renascimento no ponto salvo (`set_respawn_point()` ou o bloco "Salvar Ponto de Renascimento");
-- flags de progresso;
-- `save_game()` / `load_game()`.
-
-**`NTNoise`:** `NTNoise.emit_noise(posição, raio)`. Qualquer coisa pode fazer barulho para o NTEnemy ouvir.
-
-**Configurações** (`nightmare_toolkit/`):
-- recarregar a cena ao morrer;
-- tempos de morte e de fade;
-- tremor global;
-- depuração: ver barulhos, ver estado dos inimigos.
-
-O plugin também **conserta sozinho** os autoloads quando a pasta é trocada.
-
-## 🛠️ Dock "Nightmare"
-
-- **Criar:** Character System, Inimigo + Patrulha, Câmera (CSCamera).
-- **Molde de Personagem:** salva um CharacterSystem completo como `.tscn` reutilizável, ou adiciona Comportamento ao nó selecionado.
-- **Level design:** encostar no chão, alinhar profundidade.
-- **Validar cena:** avisa sobre personagem duplicado, câmera duplicada, inimigo sem rota ou sem navmesh, Comportamento sem grafo, autoloads ou controles faltando.
-
-## Controles padrão
-
-| Ação | Teclado | Controle |
+## Default controls
+| Action | Keyboard | Gamepad |
 |---|---|---|
-| Mover | A/D (ou ←/→) | Analógico esquerdo / D-pad |
-| Profundidade | W/S (ou ↑/↓) | Analógico esquerdo |
-| Pular / subir borda | Espaço | A |
-| Correr | Shift | RT |
-| Agachar / soltar borda | Ctrl ou C | B |
-| Interagir (livre para usar no grafo) | E | LT ou RB |
+| Move | A/D (or ←/→) | Left stick / D-pad |
+| Depth | W/S (or ↑/↓) | Left stick |
+| Jump / climb ledge | Space | A |
+| Run | Shift | RT |
+| Crouch / drop ledge | Ctrl or C | B |
+| Interact (free to use in the graph) | E | LT or RB |

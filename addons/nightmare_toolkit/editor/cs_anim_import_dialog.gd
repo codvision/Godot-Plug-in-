@@ -1,16 +1,17 @@
 @tool
 extends Window
-## "Importar Animações": vincula animações de outros arquivos (ex.: Mixamo
-## "Without Skin", .fbx/.glb só com esqueleto) ao esqueleto do CharacterSystem.
-## Os caminhos dos ossos são reescritos para o esqueleto do personagem
-## (com nomes compatíveis, ex.: mixamorig:Hips = mixamorig_Hips = Hips).
+## "Import Animations": binds animations from other files (e.g. Mixamo
+## "Without Skin", .fbx/.glb with only a skeleton) to the CharacterSystem skeleton.
+## Bone track paths are rewritten to the character skeleton
+## (matching names, e.g. mixamorig:Hips = mixamorig_Hips = Hips).
 
 signal imported(names: PackedStringArray, auto_states: bool)
 
 const Builder := preload("res://addons/nightmare_toolkit/editor/nt_character_builder.gd")
 const EXTENSIONS := ["fbx", "glb", "gltf", "blend", "dae", "res", "tres", "anim"]
 const LOOP_HINTS := ["idle", "walk", "run", "parad", "andar", "andando", "corr", "loop", "crouch", "agach", "sneak", "breath", "hang", "fall"]
-const AP_NAME := "Animacoes"
+const AP_NAME := "Animations"
+const LEGACY_AP_NAME := "Animacoes"
 
 var plugin  # EditorPlugin
 
@@ -29,7 +30,7 @@ var _norm_re := RegEx.create_from_string("^mixamorig\\d*[:_\\s]?")
 
 
 func _init() -> void:
-	title = "Importar Animações"
+	title = "Import Animations"
 	size = Vector2i(980, 640)
 	min_size = Vector2i(760, 460)
 	transient = true
@@ -49,7 +50,7 @@ func _init() -> void:
 	margin.add_child(vb)
 
 	var q := Label.new()
-	q.text = "A quem pertencem estas animações?"
+	q.text = "Who do these animations belong to?"
 	q.add_theme_font_size_override("font_size", 17)
 	vb.add_child(q)
 	_owner_label = Label.new()
@@ -59,21 +60,21 @@ func _init() -> void:
 
 	var bar := HBoxContainer.new()
 	vb.add_child(bar)
-	_btn(bar, "+ Arquivos de animação...", _ask_files, "Selecione um ou vários .fbx/.glb (ex.: Mixamo sem malha)")
-	_btn(bar, "+ Pasta inteira...", _ask_dir, "Pega todos os arquivos de animação de uma pasta")
-	_btn(bar, "+ Animações do modelo atual", _scan_current_model, "Inclui as animações que vieram dentro do próprio modelo")
-	_btn(bar, "Limpar lista", _clear, "")
+	_btn(bar, "+ Animation Files...", _ask_files, "Select one or more .fbx/.glb files (e.g. Mixamo without skin)")
+	_btn(bar, "+ Whole Folder...", _ask_dir, "Takes every animation file in a folder")
+	_btn(bar, "+ Current Model Animations", _scan_current_model, "Includes the animations that came inside the model itself")
+	_btn(bar, "Clear List", _clear, "")
 
 	_tree = Tree.new()
 	_tree.columns = 5
 	_tree.column_titles_visible = true
 	_tree.hide_root = true
 	_tree.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_tree.set_column_title(0, "Importar")
-	_tree.set_column_title(1, "Nome da animação")
+	_tree.set_column_title(0, "Import")
+	_tree.set_column_title(1, "Animation Name")
 	_tree.set_column_title(2, "Loop")
-	_tree.set_column_title(3, "Ossos compatíveis")
-	_tree.set_column_title(4, "Arquivo")
+	_tree.set_column_title(3, "Compatible Bones")
+	_tree.set_column_title(4, "File")
 	_tree.set_column_expand(0, false)
 	_tree.set_column_custom_minimum_width(0, 70)
 	_tree.set_column_expand(2, false)
@@ -83,10 +84,10 @@ func _init() -> void:
 	_tree.item_edited.connect(_on_item_edited)
 	vb.add_child(_tree)
 
-	_in_place = _check(vb, "No lugar: o quadril não anda sozinho (o CharacterSystem move o personagem pelo código)", true)
-	_rot_only = _check(vb, "Só rotações dos ossos (recomendado se a animação veio de outro personagem/tamanho)", true)
-	_keep_hips_height = _check(vb, "Manter sobe/desce do quadril (desmarque se o personagem afundar no chão ou flutuar)", true)
-	_auto_states = _check(vb, "Criar/completar estados de animação automaticamente pelos nomes", true)
+	_in_place = _check(vb, "In place: the hips do not move forward by themselves (CharacterSystem moves the character by code)", true)
+	_rot_only = _check(vb, "Bone rotations only (recommended if the animation comes from another character/size)", true)
+	_keep_hips_height = _check(vb, "Keep hips up/down motion (uncheck if the character sinks into the floor or floats)", true)
+	_auto_states = _check(vb, "Create/fill animation states automatically by name", true)
 
 	var bottom := HBoxContainer.new()
 	vb.add_child(bottom)
@@ -95,9 +96,9 @@ func _init() -> void:
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status.modulate = Color(1, 1, 1, 0.7)
 	bottom.add_child(_status)
-	_btn(bottom, "Cancelar", hide, "")
+	_btn(bottom, "Cancel", hide, "")
 	var imp := Button.new()
-	imp.text = "  Importar e vincular  "
+	imp.text = "  Import and Bind  "
 	imp.pressed.connect(_do_import)
 	bottom.add_child(imp)
 
@@ -107,11 +108,11 @@ func open(ch: Node) -> void:
 	_entries.clear()
 	_refresh_owner()
 	_refresh_tree()
-	_status.text = "Adicione arquivos de animação. Dica: no Mixamo, baixe as animações como FBX \"Without Skin\"."
+	_status.text = "Add animation files. Tip: in Mixamo, download animations as FBX \"Without Skin\"."
 	popup_centered()
 
 
-# --- Esqueleto do personagem -------------------------------------------------
+# --- Character skeleton ------------------------------------------------------
 
 func _skeleton() -> Skeleton3D:
 	var vis = _ch.get("visual_root")
@@ -131,15 +132,15 @@ func _find_skeleton(n: Node) -> Skeleton3D:
 func _refresh_owner() -> void:
 	var skel := _skeleton()
 	if skel == null:
-		_owner_label.text = "⚠ O personagem \"%s\" não tem esqueleto (Skeleton3D). Troque o modelo por um com ossos no Configurador antes de importar." % _ch.name
+		_owner_label.text = "⚠ The character \"%s\" has no skeleton (Skeleton3D). Swap the model for one with bones in the Configurator before importing." % _ch.name
 		_owner_label.modulate = Color(1, 0.6, 0.5)
 		return
 	_owner_label.modulate = Color(1, 1, 1)
-	_owner_label.text = "Personagem: %s   ·   Esqueleto: %s (%d ossos)\nAs animações serão religadas a este esqueleto e guardadas num arquivo de animações do personagem." % [
+	_owner_label.text = "Character: %s   ·   Skeleton: %s (%d bones)\nThe animations will be rebound to this skeleton and saved in the character animation file." % [
 		_ch.name, String(_ch.get_path_to(skel)), skel.get_bone_count()]
 
 
-## Nome de osso "normalizado" para comparar esqueletos (Mixamo e outros).
+## "Normalized" bone name to compare skeletons (Mixamo and others).
 func _norm(bone: String) -> String:
 	var s := _norm_re.sub(bone.to_lower(), "")
 	var out := ""
@@ -156,18 +157,18 @@ func _target_bone_map(skel: Skeleton3D) -> Dictionary:
 	return m
 
 
-# --- Leitura dos arquivos ----------------------------------------------------
+# --- Reading files -----------------------------------------------------------
 
 func _ask_files() -> void:
 	if _files_dialog == null:
-		_files_dialog = _make_dialog(EditorFileDialog.FILE_MODE_OPEN_FILES, "Arquivos de animação")
+		_files_dialog = _make_dialog(EditorFileDialog.FILE_MODE_OPEN_FILES, "Animation files")
 		_files_dialog.files_selected.connect(_on_files_selected)
 	_files_dialog.popup_centered_ratio(0.6)
 
 
 func _ask_dir() -> void:
 	if _dir_dialog == null:
-		_dir_dialog = _make_dialog(EditorFileDialog.FILE_MODE_OPEN_DIR, "Pasta com animações")
+		_dir_dialog = _make_dialog(EditorFileDialog.FILE_MODE_OPEN_DIR, "Folder with animations")
 		_dir_dialog.dir_selected.connect(_on_dir_selected)
 	_dir_dialog.popup_centered_ratio(0.6)
 
@@ -177,7 +178,7 @@ func _make_dialog(mode: int, t: String) -> EditorFileDialog:
 	d.access = EditorFileDialog.ACCESS_RESOURCES
 	d.file_mode = mode
 	d.title = t
-	d.add_filter("*.fbx, *.glb, *.gltf, *.blend, *.dae, *.res, *.tres, *.anim", "Animações / modelos")
+	d.add_filter("*.fbx, *.glb, *.gltf, *.blend, *.dae, *.res, *.tres, *.anim", "Animations / models")
 	add_child(d)
 	return d
 
@@ -194,11 +195,11 @@ func _on_dir_selected(dir: String) -> void:
 		return
 	var count := 0
 	for f in da.get_files():
-		if f.get_extension().to_lower() in EXTENSIONS and not f.ends_with("_animacoes.res"):
+		if f.get_extension().to_lower() in EXTENSIONS and not f.ends_with("_animacoes.res") and not f.ends_with("_animations.res"):
 			_scan_file(dir.path_join(f))
 			count += 1
 	_refresh_tree()
-	_status.text = "%d arquivos lidos da pasta." % count
+	_status.text = "%d files read from the folder." % count
 
 
 func _scan_current_model() -> void:
@@ -208,9 +209,9 @@ func _scan_current_model() -> void:
 	var found := 0
 	for ap in (vis as Node).find_children("*", "AnimationPlayer", true, false):
 		var root := (ap as AnimationPlayer).get_node_or_null((ap as AnimationPlayer).root_node)
-		found += _scan_player(ap as AnimationPlayer, root, "modelo atual")
+		found += _scan_player(ap as AnimationPlayer, root, "current model")
 	_refresh_tree()
-	_status.text = "%d animações do modelo atual adicionadas." % found
+	_status.text = "%d animations from the current model added." % found
 
 
 func _scan_file(path: String) -> void:
@@ -234,9 +235,9 @@ func _scan_file(path: String) -> void:
 			total += _scan_player(ap as AnimationPlayer, root, file_label, base)
 		inst.free()
 		if total == 0:
-			_status.text = "%s não tem animações." % file_label
+			_status.text = "%s has no animations." % file_label
 	else:
-		_status.text = "Não consegui ler %s." % file_label
+		_status.text = "Could not read %s." % file_label
 
 
 func _scan_player(ap: AnimationPlayer, src_root: Node, file_label: String, base := "") -> int:
@@ -251,7 +252,7 @@ func _scan_player(ap: AnimationPlayer, src_root: Node, file_label: String, base 
 	return n
 
 
-## Copia a animação reescrevendo os caminhos dos ossos para o esqueleto do personagem.
+## Copies the animation rewriting bone track paths to the character skeleton.
 func _add_entry(src: Animation, src_root: Node, anim_name: String, file_label: String) -> void:
 	var skel := _skeleton()
 	if skel == null or src == null:
@@ -293,7 +294,7 @@ func _add_entry(src: Animation, src_root: Node, anim_name: String, file_label: S
 	})
 
 
-# --- Lista -------------------------------------------------------------------
+# --- List --------------------------------------------------------------------
 
 func _refresh_tree() -> void:
 	_tree.clear()
@@ -313,18 +314,18 @@ func _refresh_tree() -> void:
 		var m: int = e.matched
 		var t: int = e.total
 		if t == 0:
-			it.set_text(3, "nenhum osso ✕")
+			it.set_text(3, "no bones ✕")
 			it.set_custom_color(3, Color(1, 0.45, 0.4))
 		elif m == t:
 			it.set_text(3, "%d/%d ✔" % [m, t])
 			it.set_custom_color(3, Color(0.5, 1, 0.55))
 		elif m == 0:
-			it.set_text(3, "0/%d ✕ outro esqueleto" % t)
+			it.set_text(3, "0/%d ✕ different skeleton" % t)
 			it.set_custom_color(3, Color(1, 0.45, 0.4))
 		else:
 			it.set_text(3, "%d/%d ⚠" % [m, t])
 			it.set_custom_color(3, Color(1, 0.85, 0.4))
-		it.set_tooltip_text(3, "Ossos da animação que existem no esqueleto do personagem. Ossos sem par são ignorados.")
+		it.set_tooltip_text(3, "Animation bones that exist in the character skeleton. Unmatched bones are ignored.")
 		it.set_text(4, e.file)
 
 
@@ -345,13 +346,16 @@ func _clear() -> void:
 	_refresh_tree()
 
 
-# --- Importar ----------------------------------------------------------------
+# --- Import ------------------------------------------------------------------
 
 func _target_ap() -> AnimationPlayer:
-	return _ch.get_node_or_null(NodePath(AP_NAME)) as AnimationPlayer
+	var ap := _ch.get_node_or_null(NodePath(AP_NAME)) as AnimationPlayer
+	if ap == null:
+		ap = _ch.get_node_or_null(NodePath(LEGACY_AP_NAME)) as AnimationPlayer
+	return ap
 
 
-## Nó raiz dos caminhos das animações: o próprio personagem (AnimationPlayer filho dele).
+## Root node of animation paths: the character itself (AnimationPlayer is its child).
 func _target_root() -> Node:
 	var ap := _target_ap()
 	if ap:
@@ -364,30 +368,34 @@ func _target_root() -> Node:
 func _do_import() -> void:
 	var skel := _skeleton()
 	if skel == null:
-		_status.text = "O personagem não tem esqueleto."
+		_status.text = "The character has no skeleton."
 		return
 	var chosen: Array = _entries.filter(func(e): return e.include and e.matched > 0 and e.name != "")
 	if chosen.is_empty():
-		_status.text = "Nada para importar (marque ao menos uma animação compatível)."
+		_status.text = "Nothing to import (check at least one compatible animation)."
 		return
 	var root := EditorInterface.get_edited_scene_root()
 	var ur: EditorUndoRedoManager = plugin.get_undo_redo()
 
-	# 1) AnimationPlayer próprio do personagem
+	# 1) The character's own AnimationPlayer
 	var ap := _target_ap()
 	if ap == null:
 		ap = AnimationPlayer.new()
 		ap.name = AP_NAME
-		ur.create_action("Animações: criar AnimationPlayer", UndoRedo.MERGE_DISABLE, _ch)
+		ur.create_action("Animations: create AnimationPlayer", UndoRedo.MERGE_DISABLE, _ch)
 		ur.add_do_method(_ch, "add_child", ap, true)
 		ur.add_do_method(self, "_own", ap, root)
 		ur.add_do_reference(ap)
 		ur.add_undo_method(_ch, "remove_child", ap)
 		ur.commit_action()
 
-	# 2) Biblioteca salva em arquivo (evita cena gigante)
+	# 2) Library saved to a file (keeps the scene small)
 	var scene_path := root.scene_file_path if root.scene_file_path != "" else "res://"
-	var lib_path := scene_path.get_base_dir().path_join("%s_animacoes.res" % String(_ch.name).to_snake_case())
+	var base_name := String(_ch.name).to_snake_case()
+	var lib_path := scene_path.get_base_dir().path_join("%s_animations.res" % base_name)
+	var legacy_path := scene_path.get_base_dir().path_join("%s_animacoes.res" % base_name)
+	if ResourceLoader.exists(legacy_path):
+		lib_path = legacy_path  # keep using the file created by older versions
 	var lib_key := ""
 	var lib: AnimationLibrary = null
 	for key in ap.get_animation_library_list():
@@ -398,10 +406,10 @@ func _do_import() -> void:
 	var is_new_lib := lib == null
 	if is_new_lib:
 		lib = load(lib_path) as AnimationLibrary if ResourceLoader.exists(lib_path) else AnimationLibrary.new()
-		lib_key = "" if not ap.has_animation_library("") else "importadas"
+		lib_key = "" if not ap.has_animation_library("") else "imported"
 		var n := 2
 		while ap.has_animation_library(lib_key):
-			lib_key = "importadas%d" % n
+			lib_key = "imported%d" % n
 			n += 1
 
 	var names := PackedStringArray()
@@ -412,24 +420,24 @@ func _do_import() -> void:
 		a.loop_mode = Animation.LOOP_LINEAR if e.loop else Animation.LOOP_NONE
 		var nm: String = e.name
 		var k := 2
-		while used.has(nm):  # nomes repetidos nesta importação ganham _2, _3...
+		while used.has(nm):  # repeated names in this import get _2, _3...
 			nm = "%s_%d" % [e.name, k]
 			k += 1
 		used[nm] = true
-		if lib.has_animation(nm):  # reimportar com o mesmo nome substitui
+		if lib.has_animation(nm):  # re-importing with the same name replaces it
 			lib.remove_animation(nm)
 		lib.add_animation(nm, a)
 		names.append(nm if lib_key == "" else "%s/%s" % [lib_key, nm])
 
 	var err := ResourceSaver.save(lib, lib_path)
 	if err != OK:
-		_status.text = "Erro ao salvar %s" % lib_path
+		_status.text = "Error saving %s" % lib_path
 		return
 	lib.take_over_path(lib_path)
 	EditorInterface.get_resource_filesystem().update_file(lib_path)
 
-	# 3) Liga a biblioteca e o AnimationPlayer ao personagem
-	ur.create_action("Animações: vincular %d animações" % names.size(), UndoRedo.MERGE_DISABLE, _ch)
+	# 3) Binds the library and AnimationPlayer to the character
+	ur.create_action("Animations: bind %d animations" % names.size(), UndoRedo.MERGE_DISABLE, _ch)
 	if is_new_lib:
 		ur.add_do_method(ap, "add_animation_library", lib_key, lib)
 		ur.add_undo_method(ap, "remove_animation_library", lib_key)
@@ -446,7 +454,7 @@ func _own(n: Node, root: Node) -> void:
 	Builder.own(n, root)
 
 
-## "No lugar" e "só rotações".
+## "In place" and "rotations only" options.
 func _apply_options(a: Animation, skel: Skeleton3D) -> void:
 	var hips_names := {}
 	for i in skel.get_bone_count():

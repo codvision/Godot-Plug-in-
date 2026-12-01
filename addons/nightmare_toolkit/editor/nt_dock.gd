@@ -1,7 +1,7 @@
 @tool
 extends ScrollContainer
-## Dock "Nightmare": cria blocos prontos do jogo com um clique (com desfazer),
-## valida a cena procurando erros comuns e oferece ferramentas de level design.
+## "Nightmare" dock: creates ready-made game pieces with one click (undoable),
+## validates the scene for common mistakes and offers level design tools.
 
 const RT := "res://addons/nightmare_toolkit/runtime/"
 const SCRIPTS := {
@@ -27,34 +27,34 @@ func _init() -> void:
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_child(box)
 
-	_header(box, "Criar na cena")
+	_header(box, "Create in Scene")
 	var grid := GridContainer.new()
 	grid.columns = 2
 	box.add_child(grid)
 	_btn(grid, "Character System", _create_personagem)
-	_btn(grid, "Inimigo + Patrulha", _create_enemy)
-	_btn(grid, "Câmera (CSCamera)", _create_camera)
+	_btn(grid, "Enemy + Patrol", _create_enemy)
+	_btn(grid, "Camera (CSCamera)", _create_camera)
 
-	_header(box, "Molde de Personagem")
-	_btn(box, "Novo Molde de Personagem...", _ask_mold_path)
-	_btn(box, "Adicionar Comportamento ao selecionado", _add_behavior_to_selected)
+	_header(box, "Character Template")
+	_btn(box, "New Character Template...", _ask_mold_path)
+	_btn(box, "Add Behavior to Selected", _add_behavior_to_selected)
 
 	_header(box, "Level design")
-	_btn(box, "Encostar selecionados no chão", _snap_to_floor)
-	_btn(box, "Alinhar profundidade (Z) ao jogador", _align_depth)
+	_btn(box, "Snap Selected to Floor", _snap_to_floor)
+	_btn(box, "Align Depth (Z) to Player", _align_depth)
 
-	_header(box, "Validação")
-	_btn(box, "Validar cena atual", validate_scene)
+	_header(box, "Validation")
+	_btn(box, "Validate Current Scene", validate_scene)
 	_report = ItemList.new()
 	_report.custom_minimum_size = Vector2(0, 220)
 	_report.auto_height = false
 	_report.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_report.item_activated.connect(_on_report_activated)
-	_report.tooltip_text = "Clique duplo para selecionar o nó"
+	_report.tooltip_text = "Double click to select the node"
 	box.add_child(_report)
 
-	_header(box, "Projeto")
-	_btn(box, "Reinstalar ações de input", _reinstall_inputs)
+	_header(box, "Project")
+	_btn(box, "Reinstall Input Actions", _reinstall_inputs)
 	_status = Label.new()
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status.modulate = Color(1, 1, 1, 0.7)
@@ -82,7 +82,7 @@ func _btn(parent: Control, text: String, cb: Callable) -> void:
 
 func _reinstall_inputs() -> void:
 	plugin.install_input_actions(true)
-	_set_status("Ações de input reinstaladas (reinicie o editor para vê-las no Mapa de Entrada).")
+	_set_status("Input actions reinstalled (restart the editor to see them in the Input Map).")
 
 
 func _set_status(t: String) -> void:
@@ -90,7 +90,7 @@ func _set_status(t: String) -> void:
 		_status.text = t
 
 
-# --- Construção de nós -------------------------------------------------------
+# --- Node building -----------------------------------------------------------
 
 func _scripted(base: Node, key: String, node_name: String) -> Node:
 	base.set_script(load(SCRIPTS[key]))
@@ -123,17 +123,17 @@ func _mesh(mesh: Mesh, color: Color, y := 0.0) -> MeshInstance3D:
 	return mi
 
 
-## Cria um CharacterSystem: ele se monta sozinho (via plugin) ao entrar na cena.
+## Creates a CharacterSystem: it builds itself (via the plugin) when it enters the scene.
 func _create_personagem() -> void:
 	var p := _scripted(CharacterBody3D.new(), "personagem", "CharacterSystem")
-	_commit([p], "Criar personagem configurável")
-	_set_status("Personagem criado! Clique 2 vezes nele no painel Cena para abrir o Configurador.")
+	_commit([p], "Create configurable character")
+	_set_status("Character created! Double-click it in the Scene dock to open the Configurator.")
 
 
 func _create_camera() -> void:
 	var cam := _scripted(Camera3D.new(), "camera", "CSCamera") as Camera3D
-	_commit([cam], "Criar câmera")
-	_set_status("Câmera criada. Ela encontra o CharacterSystem sozinha ao rodar o jogo.")
+	_commit([cam], "Create camera")
+	_set_status("Camera created. It finds the CharacterSystem by itself when the game runs.")
 
 
 func _create_enemy() -> void:
@@ -152,13 +152,13 @@ func _create_enemy() -> void:
 	curve.add_point(Vector3(-3, 0, 0))
 	curve.add_point(Vector3(3, 0, 0))
 	path.curve = curve
-	_commit([e, path], "Criar inimigo", func(): e.set("patrol_path", path))
+	_commit([e, path], "Create enemy", func(): e.set("patrol_path", path))
 
 
 func _commit(nodes: Array, label: String, after_add: Callable = Callable()) -> void:
 	var root := EditorInterface.get_edited_scene_root()
 	if root == null:
-		_set_status("Abra uma cena 3D primeiro.")
+		_set_status("Open a 3D scene first.")
 		for n in nodes:
 			n.free()
 		return
@@ -185,7 +185,7 @@ func _commit(nodes: Array, label: String, after_add: Callable = Callable()) -> v
 	ur.commit_action()
 	EditorInterface.get_selection().clear()
 	EditorInterface.get_selection().add_node(nodes[0])
-	_set_status("Criado: " + label)
+	_set_status("Created: " + label)
 
 
 func _call(c: Callable) -> void:
@@ -202,7 +202,7 @@ func _target_parent(root: Node) -> Node:
 	var sel := EditorInterface.get_selection().get_selected_nodes()
 	if sel.size() == 1:
 		var s: Node = sel[0]
-		# só usa como pai se for um "organizador" (Node3D puro, sem script)
+		# only use it as parent if it is an "organizer" (plain Node3D without script)
 		if s.get_class() == "Node3D" and s.get_script() == null and (s == root or root.is_ancestor_of(s)):
 			return s
 	return root
@@ -232,26 +232,26 @@ func _ray(world_node: Node3D, from: Vector3, to: Vector3, exclude: Array[RID] = 
 	return w.direct_space_state.intersect_ray(q)
 
 
-# --- Molde de Personagem -----------------------------------------------------
+# --- Character Template ------------------------------------------------------
 
 func _ask_mold_path() -> void:
 	if _mold_dialog == null:
 		_mold_dialog = EditorFileDialog.new()
 		_mold_dialog.access = EditorFileDialog.ACCESS_RESOURCES
 		_mold_dialog.file_mode = EditorFileDialog.FILE_MODE_SAVE_FILE
-		_mold_dialog.title = "Onde salvar o novo personagem?"
-		_mold_dialog.add_filter("*.tscn", "Cena de personagem")
-		_mold_dialog.current_file = "meu_personagem.tscn"
+		_mold_dialog.title = "Where to save the new character?"
+		_mold_dialog.add_filter("*.tscn", "Character scene")
+		_mold_dialog.current_file = "my_character.tscn"
 		_mold_dialog.file_selected.connect(_create_mold)
 		EditorInterface.get_base_control().add_child(_mold_dialog)
 	_mold_dialog.popup_centered_ratio(0.6)
 
 
-## Cria uma cena .tscn reutilizável com um CharacterSystem completo
-## (corpo, visual, animações, ponto de segurar, câmera e Comportamento).
+## Creates a reusable .tscn scene with a complete CharacterSystem
+## (body, visual, animations, camera and Behavior).
 func _create_mold(path: String) -> void:
 	var root := _scripted(CharacterBody3D.new(), "personagem", path.get_file().get_basename().to_pascal_case()) as CharacterBody3D
-	# Entra na árvore temporariamente para as referências entre nós serem salvas certinho.
+	# Temporarily enters the tree so node references are saved correctly.
 	var holder := Node.new()
 	EditorInterface.get_base_control().add_child(holder)
 	holder.add_child(root)
@@ -263,24 +263,24 @@ func _create_mold(path: String) -> void:
 	holder.queue_free()
 	root.free()
 	if err != OK or ResourceSaver.save(ps, path) != OK:
-		_set_status("Erro ao salvar o molde em " + path)
+		_set_status("Error saving the template to " + path)
 		return
 	EditorInterface.get_resource_filesystem().update_file(path)
 	EditorInterface.open_scene_from_path(path)
-	_set_status("Molde criado: %s. Clique 2 vezes no personagem para configurar; depois arraste o arquivo para a sua fase." % path)
+	_set_status("Template created: %s. Double-click the character to configure it, then drag the file into your level." % path)
 
 
 func _add_behavior_to_selected() -> void:
 	var root := EditorInterface.get_edited_scene_root()
 	var sel := EditorInterface.get_selection().get_selected_nodes()
 	if root == null or sel.size() != 1:
-		_set_status("Selecione um nó (ex.: o personagem).")
+		_set_status("Select a node (e.g. the character).")
 		return
 	var target: Node = sel[0]
 	var runner := _scripted(Node.new(), "behavior", "Comportamento")
 	runner.set("graph", NTBehaviorGraph.create_starter())
 	var ur: EditorUndoRedoManager = plugin.get_undo_redo()
-	ur.create_action("Nightmare: adicionar Comportamento")
+	ur.create_action("Nightmare: add Behavior")
 	ur.add_do_method(target, "add_child", runner, true)
 	ur.add_do_method(self, "_own", runner, root)
 	ur.add_do_reference(runner)
@@ -288,7 +288,7 @@ func _add_behavior_to_selected() -> void:
 	ur.commit_action()
 	EditorInterface.get_selection().clear()
 	EditorInterface.get_selection().add_node(runner)
-	_set_status("Comportamento adicionado. Veja o painel \"Comportamento\" embaixo.")
+	_set_status("Behavior added. See the \"Behavior\" bottom panel.")
 
 
 # --- Level design ------------------------------------------------------------
@@ -296,10 +296,10 @@ func _add_behavior_to_selected() -> void:
 func _snap_to_floor() -> void:
 	var sel := EditorInterface.get_selection().get_transformable_selected_nodes()
 	if sel.is_empty():
-		_set_status("Selecione nós 3D.")
+		_set_status("Select 3D nodes.")
 		return
 	var ur: EditorUndoRedoManager = plugin.get_undo_redo()
-	ur.create_action("Nightmare: encostar no chão")
+	ur.create_action("Nightmare: snap to floor")
 	var moved := 0
 	for n in sel:
 		if not n is Node3D:
@@ -317,7 +317,7 @@ func _snap_to_floor() -> void:
 		ur.add_undo_property(n3, "global_position", n3.global_position)
 		moved += 1
 	ur.commit_action()
-	_set_status("%d nó(s) encostados no chão." % moved)
+	_set_status("%d node(s) snapped to the floor." % moved)
 
 
 func _collect_rids(n: Node, out: Array[RID]) -> void:
@@ -331,10 +331,10 @@ func _align_depth() -> void:
 	var root := EditorInterface.get_edited_scene_root()
 	var player := _find_first(root, func(n): return n is CharacterSystem) as Node3D
 	if player == null:
-		_set_status("Nenhum CharacterSystem na cena.")
+		_set_status("No CharacterSystem in the scene.")
 		return
 	var ur: EditorUndoRedoManager = plugin.get_undo_redo()
-	ur.create_action("Nightmare: alinhar profundidade")
+	ur.create_action("Nightmare: align depth")
 	for n in EditorInterface.get_selection().get_transformable_selected_nodes():
 		if n is Node3D and n != player:
 			var gp: Vector3 = n.global_position
@@ -342,10 +342,10 @@ func _align_depth() -> void:
 			ur.add_do_property(n, "global_position", gp)
 			ur.add_undo_property(n, "global_position", n.global_position)
 	ur.commit_action()
-	_set_status("Selecionados alinhados em Z = %.2f" % player.global_position.z)
+	_set_status("Selected nodes aligned at Z = %.2f" % player.global_position.z)
 
 
-# --- Validação ---------------------------------------------------------------
+# --- Validation --------------------------------------------------------------
 
 enum Level { OK, INFO, WARN, ERROR }
 
@@ -354,15 +354,15 @@ func validate_scene() -> void:
 	_report.clear()
 	var root := EditorInterface.get_edited_scene_root()
 	if root == null:
-		_add(Level.ERROR, "Nenhuma cena aberta.", null)
+		_add(Level.ERROR, "No scene open.", null)
 		return
 	var all: Array[Node] = []
 	_collect(root, all)
 
 	if not ProjectSettings.has_setting("autoload/NTGame") or not ProjectSettings.has_setting("autoload/NTNoise"):
-		_add(Level.ERROR, "Autoloads NTGame/NTNoise ausentes. Desative e reative o plugin.", null)
+		_add(Level.ERROR, "NTGame/NTNoise autoloads missing. Disable and re-enable the plugin.", null)
 	if not InputMap.has_action("nt_jump") and not ProjectSettings.has_setting("input/nt_jump"):
-		_add(Level.ERROR, "Ações de input nt_* ausentes. Use 'Reinstalar ações de input'.", null)
+		_add(Level.ERROR, "nt_* input actions missing. Use 'Reinstall Input Actions'.", null)
 
 	var players := all.filter(func(n): return n is CharacterSystem)
 	var cams := all.filter(func(n): return n is CSCamera)
@@ -370,34 +370,34 @@ func validate_scene() -> void:
 	var has_nav := all.any(func(n): return n is NavigationRegion3D)
 
 	if players.is_empty():
-		_add(Level.WARN, "Cena sem CharacterSystem (ok se for uma sala instanciada).", null)
+		_add(Level.WARN, "Scene without a CharacterSystem (fine if it is an instanced room).", null)
 	elif players.size() > 1:
 		for p in players:
-			_add(Level.ERROR, "Mais de um CharacterSystem na cena.", p)
+			_add(Level.ERROR, "More than one CharacterSystem in the scene.", p)
 	if cams.size() > 1:
 		for c in cams:
-			_add(Level.WARN, "Mais de uma CSCamera na cena (o molde já traz câmera própria?).", c)
+			_add(Level.WARN, "More than one CSCamera in the scene (the template already has its own camera?).", c)
 	for n in all:
 		if n is NTBehaviorRunner and n.get("graph") == null:
-			_add(Level.WARN, "Comportamento sem grafo: selecione-o e crie um no painel inferior.", n)
+			_add(Level.WARN, "Behavior without a graph: select it and create one in the bottom panel.", n)
 	if not players.is_empty() and cams.is_empty():
-		_add(Level.WARN, "Sem CSCamera: o jogador não terá câmera de acompanhamento.", null)
+		_add(Level.WARN, "No CSCamera: the player will have no follow camera.", null)
 	if not all.any(func(n): return n is WorldEnvironment):
-		_add(Level.INFO, "Sem WorldEnvironment: considere névoa volumétrica para o clima.", null)
+		_add(Level.INFO, "No WorldEnvironment: consider volumetric fog for atmosphere.", null)
 
 	for p in players:
 		if p.get("collision_shape") == null and not p.get_children().any(func(c): return c is CollisionShape3D):
-			_add(Level.ERROR, "Personagem sem CollisionShape3D.", p)
+			_add(Level.ERROR, "Character without CollisionShape3D.", p)
 
 	for e in enemies:
 		if e.get("use_navigation") and not has_nav:
-			_add(Level.WARN, "Inimigo usa navegação mas não há NavigationRegion3D (vai andar em linha reta).", e)
+			_add(Level.WARN, "Enemy uses navigation but there is no NavigationRegion3D (it will walk in straight lines).", e)
 		if e.get("start_state") == NTEnemy.State.PATROL and e.get("patrol_path") == null:
-			_add(Level.WARN, "Inimigo em PATROL sem patrol_path: ficará parado.", e)
+			_add(Level.WARN, "Enemy in PATROL without patrol_path: it will stand still.", e)
 
 	if _report.item_count == 0:
-		_add(Level.OK, "Tudo certo! Nenhum problema encontrado.", null)
-	_set_status("Validação: %d item(ns)." % _report.item_count)
+		_add(Level.OK, "All good! No problems found.", null)
+	_set_status("Validation: %d item(s)." % _report.item_count)
 
 
 func _add(level: int, msg: String, node: Node) -> void:

@@ -1,6 +1,6 @@
 @tool
 extends EditorDebuggerPlugin
-## Recebe do jogo em execução quais blocos do Grafo de Comportamento rodaram.
+## Receives from the running game which Behavior Graph nodes executed.
 
 var on_exec: Callable
 

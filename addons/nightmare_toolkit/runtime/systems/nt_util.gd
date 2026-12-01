@@ -1,7 +1,7 @@
 class_name NTUtil
 extends RefCounted
-## Utilidades compartilhadas. Acessa os autoloads por caminho para que os
-## scripts compilem mesmo com o plugin desativado.
+## Shared utilities. Accesses autoloads by path so scripts still compile
+## with the plugin disabled.
 
 const GROUP_PLAYER := &"nt_player"
 const GROUP_CAMERA := &"nt_camera"

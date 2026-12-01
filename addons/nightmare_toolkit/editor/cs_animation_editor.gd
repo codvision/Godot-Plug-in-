@@ -1,9 +1,9 @@
 @tool
 extends Window
-## "Editor de Animações" do CharacterSystem.
-## Aba Estados: lista de estados (nome + animação + quando tocar), quantos quiser.
-## Aba Sockets: pontos presos a ossos do esqueleto para segurar objetos.
-## Centro: visualização 3D tocando a animação selecionada.
+## CharacterSystem "Animation Editor".
+## States tab: list of states (name + animation + when to play), as many as you want.
+## Sockets tab: points attached to skeleton bones to hold objects.
+## Center: 3D viewport playing the selected animation.
 
 const Builder := preload("res://addons/nightmare_toolkit/editor/nt_character_builder.gd")
 const SOCKETS := "Sockets"
@@ -43,7 +43,7 @@ var _history_connected := false
 
 
 func _init() -> void:
-	title = "Editor de Animações"
+	title = "Animation Editor"
 	size = Vector2i(1320, 800)
 	min_size = Vector2i(950, 560)
 	transient = true
@@ -70,25 +70,25 @@ func _init() -> void:
 
 	var bar := HBoxContainer.new()
 	outer.add_child(bar)
-	_bar_btn(bar, "↶ Desfazer", _history_step.bind(true))
-	_bar_btn(bar, "↷ Refazer", _history_step.bind(false))
+	_bar_btn(bar, "↶ Undo", _history_step.bind(true))
+	_bar_btn(bar, "↷ Redo", _history_step.bind(false))
 	bar.add_child(VSeparator.new())
-	_bar_btn(bar, "💾 Salvar cena", _save_scene)
-	_bar_btn(bar, "▶ Testar cena", _play_scene)
-	_bar_btn(bar, "↻ Atualizar", refresh_all)
+	_bar_btn(bar, "💾 Save Scene", _save_scene)
+	_bar_btn(bar, "▶ Play Scene", _play_scene)
+	_bar_btn(bar, "↻ Refresh", refresh_all)
 	_status = Label.new()
 	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_status.modulate = Color(1, 1, 1, 0.6)
 	_status.clip_text = true
 	bar.add_child(_status)
-	_bar_btn(bar, "Fechar", hide)
+	_bar_btn(bar, "Close", hide)
 
 	var split := HSplitContainer.new()
 	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	outer.add_child(split)
 
-	# Esquerda: abas Estados / Sockets
+	# Left: States / Sockets tabs
 	_tabs = TabContainer.new()
 	_tabs.custom_minimum_size.x = 300
 	_tabs.tab_changed.connect(_on_tab_changed)
@@ -104,7 +104,7 @@ func _init() -> void:
 	var right := VBoxContainer.new()
 	right.custom_minimum_size.x = 360
 	split2.add_child(right)
-	_section(right, "Detalhes")
+	_section(right, "Details")
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -116,15 +116,15 @@ func _init() -> void:
 
 func _build_states_tab() -> Control:
 	var box := VBoxContainer.new()
-	box.name = "Estados"
+	box.name = "States"
 	var imp := Button.new()
-	imp.text = "📥 Importar Animações (Mixamo / outros arquivos)..."
-	imp.tooltip_text = "Vincula animações de outros arquivos (ex.: Mixamo sem malha) ao esqueleto deste personagem."
+	imp.text = "📥 Import Animations (Mixamo / other files)..."
+	imp.tooltip_text = "Binds animations from other files (e.g. Mixamo without skin) to this character skeleton."
 	imp.custom_minimum_size.y = 34
 	imp.pressed.connect(_open_import)
 	box.add_child(imp)
 	var info := Label.new()
-	info.text = "O primeiro estado (de cima para baixo) cuja condição for verdadeira é o que toca."
+	info.text = "The first state (top to bottom) whose condition is true is the one that plays."
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	info.modulate = Color(1, 1, 1, 0.6)
 	box.add_child(info)
@@ -134,14 +134,14 @@ func _build_states_tab() -> Control:
 	box.add_child(_state_list)
 	var row1 := HBoxContainer.new()
 	box.add_child(row1)
-	_small_btn(row1, "+ Novo", _add_state, "Adiciona um estado novo no topo (condição Manual)")
-	_small_btn(row1, "Duplicar", _duplicate_state, "")
-	_small_btn(row1, "↑", _move_state.bind(-1), "Sobe (mais preferência)")
-	_small_btn(row1, "↓", _move_state.bind(1), "Desce (menos preferência)")
-	_small_btn(row1, "✕", _remove_state, "Remove o estado selecionado")
+	_small_btn(row1, "+ New", _add_state, "Adds a new state at the top (Manual condition)")
+	_small_btn(row1, "Duplicate", _duplicate_state, "")
+	_small_btn(row1, "↑", _move_state.bind(-1), "Move up (higher priority)")
+	_small_btn(row1, "↓", _move_state.bind(1), "Move down (lower priority)")
+	_small_btn(row1, "✕", _remove_state, "Removes the selected state")
 	var auto := Button.new()
-	auto.text = "Criar estados padrão (automático)"
-	auto.tooltip_text = "Cria parado, andando, correndo, pulando, caindo... e tenta achar a animação certa pelo nome."
+	auto.text = "Create Default States (automatic)"
+	auto.tooltip_text = "Creates idle, walk, run, jump, fall... and tries to find the right animation by name."
 	auto.pressed.connect(_create_default_states)
 	box.add_child(auto)
 	return box
@@ -151,7 +151,7 @@ func _build_sockets_tab() -> Control:
 	var box := VBoxContainer.new()
 	box.name = "Sockets"
 	var info := Label.new()
-	info.text = "Sockets prendem objetos (lanterna, chapéu, faca...) a um osso. O objeto acompanha a animação."
+	info.text = "Sockets attach objects (flashlight, hat, knife...) to a bone. The object follows the animation."
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	info.modulate = Color(1, 1, 1, 0.6)
 	box.add_child(info)
@@ -161,17 +161,17 @@ func _build_sockets_tab() -> Control:
 	box.add_child(_socket_list)
 	var row := HBoxContainer.new()
 	box.add_child(row)
-	_small_btn(row, "+ Novo socket", _add_socket, "Cria um socket preso a um osso")
-	_small_btn(row, "✕ Remover", _remove_socket, "")
+	_small_btn(row, "+ New Socket", _add_socket, "Creates a socket attached to a bone")
+	_small_btn(row, "✕ Remove", _remove_socket, "")
 	var fix := Button.new()
-	fix.text = "Reconectar ao esqueleto"
-	fix.tooltip_text = "Use depois de trocar o modelo 3D."
+	fix.text = "Reconnect to Skeleton"
+	fix.tooltip_text = "Use after swapping the 3D model."
 	fix.pressed.connect(_relink_all_sockets)
 	box.add_child(fix)
 	return box
 
 
-# --- Abrir / atualizar -------------------------------------------------------
+# --- Open / refresh ----------------------------------------------------------
 
 func open(ch: Node) -> void:
 	if ch != _ch:
@@ -196,15 +196,15 @@ func open_sockets(ch: Node) -> void:
 
 func refresh_all() -> void:
 	if not _valid():
-		_status.text = "O personagem não existe mais na cena."
+		_status.text = "The character no longer exists in the scene."
 		return
-	title = "Editor de Animações — %s" % _ch.name
+	title = "Animation Editor — %s" % _ch.name
 	_refresh_state_list()
 	_refresh_socket_list()
 	_refresh_preview()
 	_refresh_details()
 	var ap := _anim_player()
-	_status.text = "AnimationPlayer: %s  ·  %d animações" % [ap.name if ap else "nenhum", _anim_names().size()]
+	_status.text = "AnimationPlayer: %s  ·  %d animations" % [ap.name if ap else "nenhum", _anim_names().size()]
 
 
 func _valid() -> bool:
@@ -224,7 +224,7 @@ func _on_tab_changed(_tab: int) -> void:
 	_play_selected()
 
 
-# --- Dados -------------------------------------------------------------------
+# --- Data --------------------------------------------------------------------
 
 func _states() -> Array[CSAnimState]:
 	var arr: Array[CSAnimState] = []
@@ -269,7 +269,7 @@ func _commit_states(arr: Array[CSAnimState], label: String) -> void:
 	var old := _states()
 	var ur: EditorUndoRedoManager = plugin.get_undo_redo()
 	_self_change = true
-	ur.create_action("Animações: " + label, UndoRedo.MERGE_DISABLE, _ch)
+	ur.create_action("Animations: " + label, UndoRedo.MERGE_DISABLE, _ch)
 	ur.add_do_property(_ch, "animation_states", arr)
 	ur.add_undo_property(_ch, "animation_states", old)
 	ur.add_do_method(self, "_queue_refresh")
@@ -289,7 +289,7 @@ func _set_res(obj: Object, prop: String, value: Variant, refresh_list := true) -
 		return
 	var ur: EditorUndoRedoManager = plugin.get_undo_redo()
 	_self_change = true
-	ur.create_action("Animações: " + prop, UndoRedo.MERGE_ENDS, _ch)
+	ur.create_action("Animations: " + prop, UndoRedo.MERGE_ENDS, _ch)
 	ur.add_do_property(obj, prop, value)
 	ur.add_undo_property(obj, prop, obj.get(prop))
 	ur.commit_action()
@@ -300,17 +300,17 @@ func _set_res(obj: Object, prop: String, value: Variant, refresh_list := true) -
 		_refresh_socket_list()
 
 
-# --- Estados -----------------------------------------------------------------
+# --- States ------------------------------------------------------------------
 
 func _refresh_state_list() -> void:
 	_state_list.clear()
 	var states := _states()
 	for i in states.size():
 		var st := states[i]
-		var anim_txt := String(st.animation) if st.animation != &"" else "sem animação"
+		var anim_txt := String(st.animation) if st.animation != &"" else "no animation"
 		var text := "%d. %s  —  %s" % [i + 1, st.state_name, anim_txt]
 		var idx := _state_list.add_item(text)
-		_state_list.set_item_tooltip(idx, "Quando: " + CSAnimState.condition_label(st.condition))
+		_state_list.set_item_tooltip(idx, "When: " + CSAnimState.condition_label(st.condition))
 		if not st.enabled or st.animation == &"":
 			_state_list.set_item_custom_fg_color(idx, Color(1, 1, 1, 0.4))
 		if st.condition == "manual":
@@ -329,7 +329,7 @@ func _on_state_selected(idx: int) -> void:
 
 func _add_state() -> void:
 	var arr := _states()
-	var st := CSAnimState.create("Novo estado %d" % (arr.size() + 1), "manual", &"", true)
+	var st := CSAnimState.create("New State %d" % (arr.size() + 1), "manual", &"", true)
 	arr.insert(0, st)
 	_sel_state = 0
 	_commit_states(arr, "novo estado")
@@ -341,7 +341,7 @@ func _duplicate_state() -> void:
 	if _sel_state < 0 or _sel_state >= arr.size():
 		return
 	var copy := arr[_sel_state].duplicate() as CSAnimState
-	copy.state_name += " (cópia)"
+	copy.state_name += " (copy)"
 	arr.insert(_sel_state + 1, copy)
 	_sel_state += 1
 	_commit_states(arr, "duplicar estado")
@@ -395,7 +395,7 @@ func _on_animations_imported(names: PackedStringArray, auto_states: bool) -> voi
 					filled += 1
 		_create_default_states()
 	refresh_all()
-	_status.text = "%d animações vinculadas ao esqueleto%s." % [names.size(), (" · %d estados preenchidos" % filled) if filled > 0 else ""]
+	_status.text = "%d animations bound to the skeleton%s." % [names.size(), (" · %d states filled" % filled) if filled > 0 else ""]
 
 
 func _create_default_states() -> void:
@@ -405,10 +405,10 @@ func _create_default_states() -> void:
 		existing[st.condition] = true
 	var anims := _anim_names()
 	var defaults := [
-		["Morto", "dead", false], ["Pendurado", "hang", true], ["Subindo a borda", "climb", false],
-		["Aterrissando", "land", false], ["Pulando", "jump_up", false], ["Caindo", "fall", true],
-		["Agachado andando", "crouch_walk", true], ["Agachado parado", "crouch_idle", true],
-		["Virando", "turn", false], ["Correndo", "run", true], ["Andando", "walk", true], ["Parado", "idle", true],
+		["Dead", "dead", false], ["Hanging", "hang", true], ["Climbing Ledge", "climb", false],
+		["Landing", "land", false], ["Jumping", "jump_up", false], ["Falling", "fall", true],
+		["Crouch Walk", "crouch_walk", true], ["Crouch Idle", "crouch_idle", true],
+		["Turning", "turn", false], ["Running", "run", true], ["Walking", "walk", true], ["Idle", "idle", true],
 	]
 	var added := 0
 	for d in defaults:
@@ -420,23 +420,23 @@ func _create_default_states() -> void:
 		arr.append(st)
 		added += 1
 	if added == 0:
-		_status.text = "Os estados padrão já existem."
+		_status.text = "The default states already exist."
 		return
-	_commit_states(arr, "estados padrão")
+	_commit_states(arr, "default states")
 	refresh_all()
-	_status.text = "%d estados criados. Confira as animações sugeridas (cinza = sem animação)." % added
+	_status.text = "%d states created. Check the suggested animations (gray = no animation)." % added
 
 
 func _state_details(st: CSAnimState) -> void:
-	_section(_details, "Estado")
-	_add_check(st, "enabled", "Ligado")
-	_add_line(st, "state_name", "Nome")
+	_section(_details, "State")
+	_add_check(st, "enabled", "Enabled")
+	_add_line(st, "state_name", "Name")
 
 	var anims := _anim_names()
-	var row := _row("Animação")
+	var row := _row("Animation")
 	var ob := OptionButton.new()
 	ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ob.add_item("(nenhuma)")
+	ob.add_item("(none)")
 	var sel := 0
 	for i in anims.size():
 		ob.add_item(anims[i])
@@ -446,9 +446,9 @@ func _state_details(st: CSAnimState) -> void:
 	ob.item_selected.connect(_on_state_anim_selected.bind(st, ob))
 	row.add_child(ob)
 	if anims.is_empty():
-		_hint("O personagem não tem animações. Use \"📥 Importar Animações\" (à esquerda) para vincular animações do Mixamo ou de outros arquivos.")
+		_hint("The character has no animations. Use \"📥 Import Animations\" (on the left) to bind animations from Mixamo or other files.")
 
-	var crow := _row("Quando tocar")
+	var crow := _row("Play when")
 	var cob := OptionButton.new()
 	cob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var keys: Array = CSAnimState.CONDITIONS.keys()
@@ -458,22 +458,62 @@ func _state_details(st: CSAnimState) -> void:
 			cob.select(i)
 	cob.item_selected.connect(_on_state_condition_selected.bind(st, keys))
 	crow.add_child(cob)
+	if st.condition == "variable":
+		var vrow := _row("Graph variable")
+		var vars := _graph_bool_vars()
+		if vars.is_empty():
+			var l := Label.new()
+			l.text = "(no Boolean variables)"
+			l.modulate = Color(1, 1, 1, 0.5)
+			vrow.add_child(l)
+		else:
+			var vob := OptionButton.new()
+			vob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			vob.add_item("(choose)")
+			for i in vars.size():
+				vob.add_item(vars[i])
+				if vars[i] == st.variable_name:
+					vob.select(i + 1)
+			vob.item_selected.connect(_on_state_variable_selected.bind(st, vob))
+			vrow.add_child(vob)
+		_add_check(st, "invert_variable", "Play while FALSE (invert)")
+		_hint("Animation logic: create a Boolean variable in the Behavior Graph (My Variables) and set it, e.g. Event Update Animation → Set is_running. This state plays while the variable is true.")
 
-	_section(_details, "Reprodução")
-	_add_check(st, "loop", "Repetir em loop")
-	_add_slider(st, "speed", "Velocidade", 0.05, 5.0, 0.05)
-	_add_slider(st, "blend_time", "Transição (s)", 0.0, 2.0, 0.01)
-	_add_check(st, "play_to_end", "Tocar até o fim antes de trocar")
+	_section(_details, "Playback")
+	_add_check(st, "loop", "Loop")
+	_add_slider(st, "speed", "Speed", 0.05, 5.0, 0.05)
+	_add_slider(st, "blend_time", "Blend time (s)", 0.0, 2.0, 0.01)
+	_add_check(st, "play_to_end", "Play to the end before switching")
 
 	if st.condition == "manual":
-		_hint("Estado manual: toca quando você pedir.\n• No Grafo de Comportamento: bloco \"Tocar Estado de Animação\" → \"%s\" (e \"Parar Estado de Animação\").\n• Em código: personagem.play_anim_state(\"%s\")." % [st.state_name, st.state_name])
+		_hint("Manual state: plays when you ask.\n• In the Behavior Graph: node \"Play Animation State\" → \"%s\" (and \"Stop Animation State\").\n• In code: character.play_anim_state(\"%s\")." % [st.state_name, st.state_name])
 	elif st.condition == "always":
-		_hint("\"Sempre\" funciona como reserva: deixe-o por último na lista.")
+		_hint("\"Always\" works as a fallback: keep it last in the list.")
 
 
 func _on_state_anim_selected(idx: int, st: CSAnimState, ob: OptionButton) -> void:
 	_set_res(st, "animation", StringName(ob.get_item_text(idx)) if idx > 0 else &"")
 	_play_selected()
+
+
+func _on_state_variable_selected(idx: int, st: CSAnimState, ob: OptionButton) -> void:
+	_set_res(st, "variable_name", ob.get_item_text(idx) if idx > 0 else "")
+
+
+## Boolean variables of the character's Behavior Graph (for animation logic).
+func _graph_bool_vars() -> PackedStringArray:
+	var out := PackedStringArray()
+	for c in _ch.get_children():
+		if c is NTBehaviorRunner:
+			var g = c.get("graph")
+			if g is NTBehaviorGraph:
+				var gr := g as NTBehaviorGraph
+				for k in gr.variables:
+					var t: String = gr.variable_types.get(k, "")
+					if t == "bool" or (t == "" and typeof(gr.variables[k]) == TYPE_BOOL):
+						out.append(str(k))
+	out.sort()
+	return out
 
 
 func _on_state_condition_selected(idx: int, st: CSAnimState, keys: Array) -> void:
@@ -482,18 +522,18 @@ func _on_state_condition_selected(idx: int, st: CSAnimState, keys: Array) -> voi
 
 
 func _general_details() -> void:
-	_section(_details, "Geral")
-	_hint("Selecione um estado na lista para editar. Os de cima têm preferência: coloque estados especiais (Manual, Morto, Pendurado) no topo e \"Parado\" no fim.")
-	_add_slider(_ch, "turn_angle_threshold", "Ângulo para \"Virando\" (graus)", 5.0, 180.0, 1.0)
-	_add_slider(_ch, "landing_time", "Duração de \"Aterrissando\" (s)", 0.0, 2.0, 0.05)
+	_section(_details, "General")
+	_hint("Select a state in the list to edit it. States on top have priority: put special states (Manual, Dead, Hanging) on top and \"Idle\" at the end.")
+	_add_slider(_ch, "turn_angle_threshold", "Angle for \"Turning\" (degrees)", 5.0, 180.0, 1.0)
+	_add_slider(_ch, "landing_time", "Duration of \"Landing\" (s)", 0.0, 2.0, 0.05)
 	var ap := _anim_player()
 	if ap:
 		var b := Button.new()
-		b.text = "Abrir/criar animações no editor do Godot"
+		b.text = "Open/create animations in the Godot editor"
 		b.pressed.connect(EditorInterface.edit_node.bind(ap))
 		_details.add_child(b)
 	else:
-		_hint("Sem AnimationPlayer. No Configurador, adicione o componente Animações ou troque o modelo.")
+		_hint("No AnimationPlayer. In the Configurator, add the Animations component or swap the model.")
 
 
 # --- Sockets -----------------------------------------------------------------
@@ -506,7 +546,7 @@ func _refresh_socket_list() -> void:
 	for s in c.get_children():
 		var bone := str(s.get("bone_name")) if s is BoneAttachment3D else "?"
 		var obj := String(s.get_child(0).name) if s.get_child_count() > 0 else "vazio"
-		var idx := _socket_list.add_item("%s  —  osso: %s  —  %s" % [s.name, bone, obj])
+		var idx := _socket_list.add_item("%s  —  bone: %s  —  %s" % [s.name, bone, obj])
 		_socket_list.set_item_metadata(idx, String(s.name))
 		if String(s.name) == _sel_socket:
 			_socket_list.select(idx)
@@ -527,13 +567,13 @@ func _selected_socket() -> BoneAttachment3D:
 func _add_socket() -> void:
 	var skel := _skeleton()
 	if skel == null:
-		_status.text = "O modelo não tem esqueleto (Skeleton3D). Troque por um modelo com ossos."
+		_status.text = "The model has no skeleton (Skeleton3D). Use a model with bones."
 		return
 	var root := EditorInterface.get_edited_scene_root()
 	var container := _sockets_node()
 	var ur: EditorUndoRedoManager = plugin.get_undo_redo()
 	_self_change = true
-	ur.create_action("Animações: novo socket", UndoRedo.MERGE_DISABLE, _ch)
+	ur.create_action("Animations: new socket", UndoRedo.MERGE_DISABLE, _ch)
 	if container == null:
 		container = Node3D.new()
 		container.name = SOCKETS
@@ -581,11 +621,11 @@ func _relink_all_sockets() -> void:
 	var c := _sockets_node()
 	var skel := _skeleton()
 	if c == null or skel == null:
-		_status.text = "Nada para reconectar (sem sockets ou sem esqueleto)."
+		_status.text = "Nothing to reconnect (no sockets or no skeleton)."
 		return
 	var ur: EditorUndoRedoManager = plugin.get_undo_redo()
 	_self_change = true
-	ur.create_action("Animações: reconectar sockets", UndoRedo.MERGE_DISABLE, _ch)
+	ur.create_action("Animations: reconnect sockets", UndoRedo.MERGE_DISABLE, _ch)
 	for s in c.get_children():
 		if s is BoneAttachment3D:
 			var ba := s as BoneAttachment3D
@@ -597,7 +637,7 @@ func _relink_all_sockets() -> void:
 	_self_change = false
 	_last_self_change = Time.get_ticks_msec()
 	refresh_all()
-	_status.text = "Sockets reconectados ao esqueleto %s." % skel.name
+	_status.text = "Sockets reconnected to skeleton %s." % skel.name
 
 
 func _remove_socket() -> void:
@@ -608,7 +648,7 @@ func _remove_socket() -> void:
 	var root := EditorInterface.get_edited_scene_root()
 	var ur: EditorUndoRedoManager = plugin.get_undo_redo()
 	_self_change = true
-	ur.create_action("Animações: remover socket", UndoRedo.MERGE_DISABLE, _ch)
+	ur.create_action("Animations: remove socket", UndoRedo.MERGE_DISABLE, _ch)
 	ur.add_do_method(parent, "remove_child", ba)
 	ur.add_undo_method(parent, "add_child", ba)
 	ur.add_undo_method(self, "_own", ba, root)
@@ -622,16 +662,16 @@ func _remove_socket() -> void:
 
 func _socket_details(ba: BoneAttachment3D) -> void:
 	_section(_details, "Socket")
-	var name_row := _row("Nome")
+	var name_row := _row("Name")
 	var le := LineEdit.new()
 	le.text = ba.name
 	le.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	le.text_submitted.connect(_rename_socket.bind(ba))
 	name_row.add_child(le)
-	_hint("Use este nome nos blocos \"Colocar Objeto no Socket\" / \"Tirar Objeto do Socket\".")
+	_hint("Use this name in the \"Attach to Socket\" / \"Detach from Socket\" nodes.")
 
 	var skel := _skeleton()
-	var brow := _row("Osso")
+	var brow := _row("Bone")
 	if skel:
 		var ob := OptionButton.new()
 		ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -643,31 +683,31 @@ func _socket_details(ba: BoneAttachment3D) -> void:
 		brow.add_child(ob)
 	else:
 		var l := Label.new()
-		l.text = "(modelo sem esqueleto)"
+		l.text = "(model without skeleton)"
 		brow.add_child(l)
 
-	_section(_details, "Objeto no socket")
+	_section(_details, "Object in Socket")
 	var obj: Node3D = null
 	if ba.get_child_count() > 0:
 		obj = ba.get_child(0) as Node3D
 	var orow := HBoxContainer.new()
 	_details.add_child(orow)
 	var pick := Button.new()
-	pick.text = "Escolher objeto..." if obj == null else "Trocar objeto..."
+	pick.text = "Choose Object..." if obj == null else "Swap Object..."
 	pick.pressed.connect(_ask_object)
 	orow.add_child(pick)
 	if obj:
 		var rem := Button.new()
-		rem.text = "Remover objeto"
+		rem.text = "Remove Object"
 		rem.pressed.connect(_set_socket_object.bind(ba, null))
 		orow.add_child(rem)
-		_hint("Objeto: %s" % obj.name)
-		_section(_details, "Ajuste do objeto")
-		_add_vec3(obj, "position", "Posição")
-		_add_vec3(obj, "rotation_degrees", "Rotação (graus)")
-		_add_slider_cb("Tamanho", obj.scale.x, 0.01, 10.0, 0.01, _on_obj_scale.bind(obj))
+		_hint("Object: %s" % obj.name)
+		_section(_details, "Object Adjustment")
+		_add_vec3(obj, "position", "Position")
+		_add_vec3(obj, "rotation_degrees", "Rotation (degrees)")
+		_add_slider_cb("Size", obj.scale.x, 0.01, 10.0, 0.01, _on_obj_scale.bind(obj))
 	else:
-		_hint("Nenhum objeto. Escolha uma cena (.tscn) ou modelo (.glb/.fbx/.obj).")
+		_hint("No object. Choose a scene (.tscn) or model (.glb/.fbx/.obj).")
 
 
 func _on_bone_selected(idx: int, ba: BoneAttachment3D, ob: OptionButton) -> void:
@@ -692,8 +732,8 @@ func _ask_object() -> void:
 		_object_dialog = EditorFileDialog.new()
 		_object_dialog.access = EditorFileDialog.ACCESS_RESOURCES
 		_object_dialog.file_mode = EditorFileDialog.FILE_MODE_OPEN_FILE
-		_object_dialog.title = "Objeto para o socket"
-		_object_dialog.add_filter("*.tscn, *.scn, *.glb, *.gltf, *.fbx, *.blend, *.obj", "Cenas e modelos")
+		_object_dialog.title = "Object for the socket"
+		_object_dialog.add_filter("*.tscn, *.scn, *.glb, *.gltf, *.fbx, *.blend, *.obj", "Scenes and models")
 		_object_dialog.file_selected.connect(_on_object_file)
 		add_child(_object_dialog)
 	_object_dialog.popup_centered_ratio(0.6)
@@ -716,7 +756,7 @@ func _on_object_file(path: String) -> void:
 		mi.name = path.get_file().get_basename()
 		node = mi
 	if node == null:
-		_status.text = "Esse arquivo não é um objeto 3D."
+		_status.text = "That file is not a 3D object."
 		return
 	_set_socket_object(ba, node)
 
@@ -725,7 +765,7 @@ func _set_socket_object(ba: BoneAttachment3D, node: Node3D) -> void:
 	var root := EditorInterface.get_edited_scene_root()
 	var ur: EditorUndoRedoManager = plugin.get_undo_redo()
 	_self_change = true
-	ur.create_action("Animações: objeto do socket", UndoRedo.MERGE_DISABLE, _ch)
+	ur.create_action("Animations: socket object", UndoRedo.MERGE_DISABLE, _ch)
 	for c in ba.get_children():
 		ur.add_do_method(ba, "remove_child", c)
 		ur.add_undo_method(ba, "add_child", c)
@@ -746,7 +786,7 @@ func _own(n: Node, root: Node) -> void:
 	Builder.own(n, root)
 
 
-# --- Detalhes ----------------------------------------------------------------
+# --- Details -----------------------------------------------------------------
 
 func _refresh_details() -> void:
 	for c in _details.get_children():
@@ -767,18 +807,18 @@ func _refresh_details() -> void:
 		else:
 			_section(_details, "Sockets")
 			if _skeleton() == null:
-				_hint("O modelo atual não tem esqueleto (Skeleton3D). Sockets precisam de um modelo com ossos: troque o modelo no Configurador.")
+				_hint("The current model has no skeleton (Skeleton3D). Sockets need a model with bones: swap the model in the Configurator.")
 			else:
-				_hint("Clique em \"+ Novo socket\", escolha o osso (ex.: mão) e depois o objeto.\nNo jogo: blocos \"Colocar/Tirar Objeto do Socket\" ou personagem.attach_to_socket(\"nome\", cena).")
+				_hint("Click \"+ New Socket\", choose the bone (e.g. hand) and then the object.\nIn game: \"Attach to/Detach from Socket\" nodes or character.attach_to_socket(\"name\", scene).")
 
 
-# --- Visualização ------------------------------------------------------------
+# --- Viewport ----------------------------------------------------------------
 
 func _build_preview() -> Control:
 	var box := VBoxContainer.new()
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_anim_label = Label.new()
-	_anim_label.text = "Selecione um estado para ver a animação"
+	_anim_label.text = "Select a state to preview its animation"
 	box.add_child(_anim_label)
 	var svc := SubViewportContainer.new()
 	svc.stretch = true
@@ -821,7 +861,7 @@ func _build_preview() -> Control:
 	box.add_child(controls)
 	_play_btn = Button.new()
 	_play_btn.text = "⏸"
-	_play_btn.tooltip_text = "Tocar / pausar"
+	_play_btn.tooltip_text = "Play / pause"
 	_play_btn.pressed.connect(_toggle_play)
 	controls.add_child(_play_btn)
 	_timeline = HSlider.new()
@@ -835,13 +875,13 @@ func _build_preview() -> Control:
 	_time_label.custom_minimum_size.x = 90
 	controls.add_child(_time_label)
 	var hint := Label.new()
-	hint.text = "Arraste para girar  ·  Roda do mouse: zoom"
+	hint.text = "Drag to orbit  ·  Mouse wheel: zoom"
 	hint.modulate = Color(1, 1, 1, 0.5)
 	box.add_child(hint)
 	return box
 
 
-## Monta uma cópia do visual (+ AnimationPlayer e sockets) na visualização.
+## Builds a copy of the visual (+ AnimationPlayer and sockets) in the viewport.
 func _refresh_preview() -> void:
 	for c in _pivot.get_children():
 		_pivot.remove_child(c)
@@ -883,7 +923,7 @@ func _refresh_preview() -> void:
 
 func _play_selected() -> void:
 	if _prev_ap == null:
-		_anim_label.text = "Sem animações para mostrar"
+		_anim_label.text = "No animations to show"
 		return
 	var states := _states()
 	var anim := &""
@@ -897,7 +937,7 @@ func _play_selected() -> void:
 		anim = StringName(_prev_ap.get_animation_list()[0])
 	if anim == &"" or not _prev_ap.has_animation(anim):
 		_prev_ap.stop()
-		_anim_label.text = "Este estado ainda não tem animação"
+		_anim_label.text = "This state has no animation yet"
 		return
 	var a := _prev_ap.get_animation(anim)
 	if a:
@@ -905,7 +945,7 @@ func _play_selected() -> void:
 	_prev_ap.play(anim, 0.0, spd)
 	_prev_anim = anim
 	_play_btn.text = "⏸"
-	_anim_label.text = "Animação: %s%s" % [anim, "  (loop)" if loop else ""]
+	_anim_label.text = "Animation: %s%s" % [anim, "  (loop)" if loop else ""]
 
 
 func _toggle_play() -> void:
@@ -965,7 +1005,7 @@ func _on_preview_input(event: InputEvent) -> void:
 		_update_cam()
 
 
-# --- Barra -------------------------------------------------------------------
+# --- Toolbar -----------------------------------------------------------------
 
 func _history_step(undo: bool) -> void:
 	if not _valid():
@@ -973,13 +1013,13 @@ func _history_step(undo: bool) -> void:
 	var ur: EditorUndoRedoManager = plugin.get_undo_redo()
 	var history := ur.get_history_undo_redo(ur.get_object_history_id(_ch))
 	var ok := history.undo() if undo else history.redo()
-	_status.text = ("Desfeito." if undo else "Refeito.") if ok else "Nada para %s." % ("desfazer" if undo else "refazer")
+	_status.text = ("Undone." if undo else "Redone.") if ok else "Nothing to %s." % ("undo" if undo else "redo")
 	_refresh_timer.start()
 
 
 func _save_scene() -> void:
 	var err := EditorInterface.save_scene()
-	_status.text = "Cena salva!" if err == OK else "Não foi possível salvar. Use Ctrl+S no editor."
+	_status.text = "Scene saved!" if err == OK else "Could not save. Use Ctrl+S in the editor."
 
 
 func _play_scene() -> void:

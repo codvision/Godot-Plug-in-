@@ -1,28 +1,28 @@
 class_name CSCamera
 extends Camera3D
-## Câmera do Character System. Segue o personagem com atraso suave, antecipa a
-## direção do movimento, ignora pulos (não balança a cada salto), tem zona morta,
-## desvia de paredes, reage ao personagem (agachado, escondido, correndo),
-## pode focar em pontos de interesse e tem tremor que pode ser desligado.
-## O enquadramento pode ser trocado durante o jogo com set_framing()
-## (ou pelo bloco "Mudar Enquadramento" do Grafo de Comportamento).
+## Character System camera. Follows the character with smooth lag, looks ahead
+## of the movement, ignores jumps (no bobbing on every jump), has a dead zone,
+## avoids walls, reacts to the character (crouching, hidden, running), can focus
+## on points of interest and has a camera shake that can be disabled.
+## Framing can be changed during the game with set_framing()
+## (or the "Set Camera Framing" node of the Behavior Graph).
 
-## Liga/desliga o tremor em TODAS as câmeras (ex.: opção de acessibilidade no menu).
-## Valor inicial: Configurações do Projeto → nightmare_toolkit/camera/shake_enabled.
+## Turns camera shake on/off for ALL cameras (e.g. an accessibility option).
+## Initial value: Project Settings → nightmare_toolkit/camera/shake_enabled.
 static var shake_globally_enabled := true
 static var _settings_loaded := false
 
 @export var target: Node3D
 @export var auto_find_player := true
-## Atualiza junto com a física (recomendado para personagens CharacterBody3D).
+## Updates with physics (recommended for CharacterBody3D characters).
 @export var update_in_physics := true
 
-@export_group("Enquadramento padrão")
+@export_group("Default Framing")
 @export var offset := Vector3(0.0, 2.2, 7.0)
 @export var look_offset := Vector3(0.0, 0.8, 0.0)
 @export var default_fov := 45.0
 
-@export_group("Suavização")
+@export_group("Smoothing")
 @export var follow_smoothing := 3.5
 @export var vertical_smoothing := 2.0
 @export var rotation_smoothing := 4.0
@@ -30,54 +30,54 @@ static var _settings_loaded := false
 @export var look_ahead := 1.2
 @export var look_ahead_smoothing := 1.5
 
-@export_group("Pulos e zona morta")
-## Desligado: a câmera não sobe e desce a cada pulo, só quando o chão muda de altura.
+@export_group("Jumps and Dead Zone")
+## Off: the camera doesn't go up/down on every jump, only when the ground height changes.
 @export var follow_jumps := false
-## Se o personagem subir mais que isso acima do último chão (escalando), a câmera acompanha.
+## If the character rises more than this above the last ground (climbing), the camera follows.
 @export var jump_follow_threshold := 1.8
-## Área no meio da tela onde o personagem anda sem a câmera se mexer.
+## Area in the middle of the screen where the character moves without moving the camera.
 @export var dead_zone_enabled := false
 @export var dead_zone_size := Vector2(1.0, 0.6)
 
-@export_group("Reagir ao personagem")
+@export_group("React to Character")
 @export var react_to_character := true
-## Multiplica a distância quando agachado (menor = mais perto, mais tenso).
+## Distance multiplier while crouching (smaller = closer, more tense).
 @export_range(0.3, 2.0) var crouch_distance := 0.85
-## Multiplica a distância quando escondido.
+## Distance multiplier while hidden.
 @export_range(0.3, 2.0) var hidden_distance := 0.75
-## Graus a mais de campo de visão correndo (sensação de velocidade).
+## Extra field of view degrees while running (sense of speed).
 @export_range(0.0, 30.0) var run_fov_boost := 4.0
 @export var reaction_speed := 2.0
 
-@export_group("Desviar de paredes")
-## Desligado por padrão: paredes invisíveis na frente da tela (comuns em jogos
-## laterais) fariam a câmera grudar nelas. Ligue em fases com câmera mais livre.
+@export_group("Avoid Walls")
+## Off by default: invisible walls in front of the screen (common in side-view
+## games) would make the camera stick to them. Enable in freer camera levels.
 @export var avoid_obstacles := false
 @export_flags_3d_physics var obstacle_mask := 1
 @export var obstacle_margin := 0.25
 
-@export_group("Limites")
+@export_group("Bounds")
 @export var use_bounds := false
 @export var bounds_min := Vector3(-1000, -1000, -1000)
 @export var bounds_max := Vector3(1000, 1000, 1000)
 
-@export_group("Balanço (câmera na mão)")
+@export_group("Handheld Sway")
 @export var sway_amount := 0.25
 @export var sway_speed := 0.35
 
-@export_group("Tremor")
-## Desligue para esta câmera nunca tremer.
+@export_group("Camera Shake")
+## Turn off so this camera never shakes.
 @export var shake_enabled := true
-## Multiplica a força de todos os tremores recebidos.
+## Multiplies the strength of every shake received.
 @export_range(0.0, 3.0) var shake_intensity := 1.0
 @export var shake_max_offset := 0.25
 @export var shake_max_roll := 4.0
 @export var shake_decay := 1.6
 
-@export_group("Foco")
+@export_group("Focus")
 @export var focus_blend_speed := 2.0
 
-var _framing: Dictionary = {}  # enquadramento temporário (set_framing)
+var _framing: Dictionary = {}  # temporary framing (set_framing)
 var _cur_offset := Vector3.ZERO
 var _cur_look := Vector3.ZERO
 var _cur_fov := 45.0
@@ -118,7 +118,7 @@ func _ready() -> void:
 
 # --- API ---------------------------------------------------------------------
 
-## Coloca a câmera direto na posição final (sem suavização). Use após teleportes.
+## Puts the camera at its final position right away (no smoothing). Use after teleports.
 func snap_to_target() -> void:
 	if target == null:
 		return
@@ -132,7 +132,7 @@ func snap_to_target() -> void:
 	global_transform = _base_transform
 
 
-## Adiciona tremor (0..1). Ignorado se o tremor estiver desligado.
+## Adds shake trauma (0..1). Ignored if camera shake is disabled.
 func shake(amount: float = 0.5) -> void:
 	if not is_shake_active() or amount <= 0.0:
 		return
@@ -147,14 +147,14 @@ func is_shake_active() -> bool:
 	return shake_enabled and shake_globally_enabled and shake_intensity > 0.0
 
 
-## Liga/desliga o tremor de todas as câmeras de uma vez.
+## Turns camera shake on/off for all cameras at once.
 static func set_shake_globally(on: bool) -> void:
 	shake_globally_enabled = on
 	_settings_loaded = true
 
 
-## Faz a câmera olhar para um nó ou ponto (ex.: revelar um inimigo).
-## duration <= 0: fica focada até chamar release_focus().
+## Makes the camera look at a node or point (e.g. revealing an enemy).
+## duration <= 0: stays focused until release_focus() is called.
 func focus_on(what: Variant, duration: float = 0.0, strength: float = 1.0) -> void:
 	if not (what is Node3D or what is Vector3):
 		return
@@ -168,8 +168,8 @@ func release_focus() -> void:
 	_focus_time_left = -1.0
 
 
-## Troca o enquadramento com transição suave (ex.: corredor apertado, sala grande).
-## new_fov <= 0 mantém o campo de visão padrão.
+## Changes the framing with a smooth blend (e.g. tight corridor, big room).
+## new_fov <= 0 keeps the default field of view.
 func set_framing(new_offset: Vector3, new_look_offset: Vector3, new_fov: float = 0.0, blend_speed: float = 1.5) -> void:
 	_framing = {
 		"offset": new_offset,
@@ -179,13 +179,13 @@ func set_framing(new_offset: Vector3, new_look_offset: Vector3, new_fov: float =
 	}
 
 
-## Volta ao enquadramento padrão (offset / look_offset / default_fov).
+## Returns to the default framing (offset / look_offset / default_fov).
 func reset_framing(blend_speed: float = 1.5) -> void:
 	_framing = {}
 	settings_blend_speed = blend_speed
 
 
-# --- Atualização -------------------------------------------------------------
+# --- Update ------------------------------------------------------------------
 
 func _physics_process(delta: float) -> void:
 	if update_in_physics:
@@ -239,7 +239,7 @@ func _update(delta: float) -> void:
 	fov = _cur_fov + _fov_extra
 
 
-## Suavização independente do FPS.
+## Frame-rate independent smoothing.
 func _damp(speed: float, delta: float) -> float:
 	return 1.0 - exp(-max(speed, 0.0) * delta)
 
@@ -252,7 +252,7 @@ func _target_velocity() -> Vector3:
 	return Vector3.ZERO
 
 
-## Ponto que a câmera segue: ignora pulos e respeita a zona morta.
+## Point the camera follows: ignores jumps and respects the dead zone.
 func _anchor_position() -> Vector3:
 	var p := target.global_position
 	if not follow_jumps and target is CharacterBody3D:
@@ -329,7 +329,7 @@ func _update_reactions(delta: float) -> void:
 	_fov_extra = lerpf(_fov_extra, want_fov, k)
 
 
-## Se houver parede entre o personagem e a câmera, aproxima a câmera.
+## If there's a wall between the character and the camera, moves the camera closer.
 func _avoid(look: Vector3, pos: Vector3, delta: float) -> Vector3:
 	var to_cam := pos - look
 	var full := to_cam.length()

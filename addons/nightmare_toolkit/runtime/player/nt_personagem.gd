@@ -1,12 +1,11 @@
 @icon("res://addons/nightmare_toolkit/icons/personagem.svg")
 class_name CharacterSystem
 extends CharacterBody3D
-## Character System: personagem jogável completo e configurável.
-## Andar, correr, agachar (silencioso), pular com tolerância na beirada,
-## agarrar bordas e subir, ficar escondido dos inimigos, fazer barulho e
-## tocar sons/animações. Ao ser adicionado na cena, monta sozinho colisão,
-## visual, animações, câmera e Comportamento. Clique 2 vezes no nó (painel
-## Cena) para abrir o Configurador de Personagem.
+## Character System: a complete, configurable playable character.
+## Walk, run, crouch (silent), jump with coyote time, grab ledges and climb,
+## hide from enemies, make noise and play sounds/animations. When added to a
+## scene it builds its own collision, visual, animations, camera and Behavior.
+## Double-click the node (Scene dock) to open the Character Configurator.
 
 signal state_changed(old_state: int, new_state: int)
 signal footstep(running: bool)
@@ -19,14 +18,14 @@ signal anim_state_changed(old_state_name: String, new_state_name: String)
 
 enum State { IDLE, WALK, RUN, CROUCH, AIR, HANG, CLIMB, DEAD }
 
-@export_group("Habilidades")
+@export_group("Abilities")
 @export var can_run := true
 @export var can_jump := true
 @export var can_crouch := true
-## Passos e quedas fazem barulho que os inimigos ouvem.
+## Footsteps and landings make noise that enemies can hear.
 @export var makes_noise := true
 
-@export_group("Movimento")
+@export_group("Movement")
 @export var walk_speed := 2.2
 @export var run_speed := 4.2
 @export var crouch_speed := 1.1
@@ -34,31 +33,31 @@ enum State { IDLE, WALK, RUN, CROUCH, AIR, HANG, CLIMB, DEAD }
 @export var deceleration := 18.0
 @export_range(0.0, 1.0) var air_control := 0.45
 @export var turn_speed := 12.0
-## Permite andar em profundidade (para dentro/fora da tela).
+## Allows walking in depth (into/out of the screen).
 @export var allow_depth_movement := true
 @export_range(0.0, 1.0) var depth_speed_scale := 0.85
 
-@export_group("Direção do input")
-## Se true, o input segue a câmera atual. Se false, usa os eixos abaixo
-## (recomendado para câmera lateral).
+@export_group("Input Direction")
+## If true, input follows the current camera. If false, uses the axes below
+## (recommended for side-view cameras).
 @export var camera_relative := false
 @export var world_right := Vector3.RIGHT
 @export var world_forward := Vector3.FORWARD
 
-@export_group("Pulo")
+@export_group("Jump")
 @export var jump_velocity := 4.6
 @export var gravity_multiplier := 1.0
 @export var fall_gravity_multiplier := 1.6
 @export var coyote_time := 0.12
 @export var jump_buffer_time := 0.12
-## Velocidade de queda a partir da qual o jogador morre ao aterrissar (0 = desliga).
+## Fall speed from which the player dies on landing (0 = off).
 @export var lethal_fall_speed := 0.0
 
-@export_group("Agachar")
+@export_group("Crouch")
 @export_range(0.2, 1.0) var crouch_height_scale := 0.6
 @export var crouch_is_toggle := false
 
-@export_group("Bordas")
+@export_group("Ledges")
 @export var ledge_grab_enabled := true
 @export var body_radius := 0.3
 @export var ledge_max_height := 1.5
@@ -68,7 +67,7 @@ enum State { IDLE, WALK, RUN, CROUCH, AIR, HANG, CLIMB, DEAD }
 @export var climb_time := 0.45
 @export_flags_3d_physics var ledge_mask := 1
 
-@export_group("Ruído")
+@export_group("Noise")
 @export var walk_noise_radius := 3.0
 @export var run_noise_radius := 8.0
 @export var crouch_noise_radius := 0.0
@@ -77,29 +76,29 @@ enum State { IDLE, WALK, RUN, CROUCH, AIR, HANG, CLIMB, DEAD }
 @export var run_step_interval := 0.3
 @export var crouch_step_interval := 0.6
 
-@export_group("Referências")
-## Nó visual que gira para a direção do movimento. Se vazio, gira o próprio corpo.
+@export_group("References")
+## Visual node that turns toward the movement direction. If empty, turns the body itself.
 @export var visual_root: Node3D
 @export var collision_shape: CollisionShape3D
 @export var animation_player: AnimationPlayer
-## Estado -> nome da animação. Ex.: {"IDLE": "idle", "RUN": "run"}
+## Simple mapping state -> animation name. E.g. {"IDLE": "idle", "RUN": "run"}
 @export var state_animations: Dictionary = {}
-## Faz as animações de estados contínuos (parado, andando, correndo...) repetirem
-## em loop, mesmo que o modelo importado não esteja marcado com loop.
+## Makes continuous-state animations (idle, walk, run...) loop even if the
+## imported model's animation isn't set to loop.
 @export var force_loop_animations := true
 @export var input_enabled := true
 
-@export_group("Estados de Animação")
-## Lista de estados de animação. O primeiro (de cima para baixo) cuja condição
-## for verdadeira é o que toca. Edite pelo Editor de Animações.
-## Se estiver vazia, usa o mapeamento simples "state_animations".
+@export_group("Animation States")
+## List of animation states. The first one (top to bottom) whose condition is
+## true is the one that plays. Edit it in the Animation Editor.
+## If empty, the simple "state_animations" mapping is used.
 @export var animation_states: Array[CSAnimState] = []
-## Ângulo (graus) entre a direção atual e a desejada para contar como "Virando".
+## Angle (degrees) between current and desired direction to count as "Turning".
 @export_range(5.0, 180.0) var turn_angle_threshold := 35.0
-## Quanto tempo (s) a condição "Aterrissando" fica ativa após tocar o chão.
+## How long (s) the "Landing" condition stays active after touching the ground.
 @export var landing_time := 0.25
 
-@export_group("Sons")
+@export_group("Sounds")
 @export var footstep_sound: AudioStream
 @export var jump_sound: AudioStream
 @export var land_sound: AudioStream
@@ -181,7 +180,7 @@ func _physics_process(delta: float) -> void:
 	if not on_floor:
 		_last_fall_speed = max(_last_fall_speed, -velocity.y)
 
-	# Pulo
+	# Jump
 	if can_jump and _jump_buffer > 0.0 and _coyote > 0.0 and not _crouching:
 		velocity.y = jump_velocity
 		_jump_buffer = 0.0
@@ -190,7 +189,7 @@ func _physics_process(delta: float) -> void:
 
 	_apply_gravity(delta)
 
-	# Velocidade horizontal
+	# Horizontal velocity
 	var target_speed := _current_speed()
 	var target_vel := input_dir * target_speed
 	var accel := acceleration if input_dir != Vector3.ZERO else deceleration
@@ -224,7 +223,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_drop_from_ledge()
 
 
-# --- Input / movimento -------------------------------------------------------
+# --- Input / movement --------------------------------------------------------
 
 func _get_input_direction() -> Vector3:
 	if not input_enabled:
@@ -268,7 +267,7 @@ func _update_timers(delta: float) -> void:
 
 
 func _update_facing(input_dir: Vector3, delta: float) -> void:
-	# Gira só no eixo vertical, por ângulo (estável mesmo virando 180°).
+	# Rotate only around the vertical axis, by angle (stable even when turning 180°).
 	var flat_input := NTUtil.flat(input_dir)
 	_turning = false
 	_moving_depth = false
@@ -284,7 +283,7 @@ func _update_facing(input_dir: Vector3, delta: float) -> void:
 	var node: Node3D = visual_root if visual_root else self
 	var flat_facing := NTUtil.flat(facing)
 	if flat_facing.length() > 0.01:
-		# A frente do modelo é -Z: gira para que -Z aponte para "facing".
+		# The model front is -Z: rotate so -Z points to "facing".
 		var look_yaw := atan2(-flat_facing.x, -flat_facing.z)
 		var keep_scale := node.global_basis.get_scale()
 		node.global_basis = Basis(Vector3.UP, look_yaw) * Basis.from_scale(keep_scale)
@@ -355,7 +354,7 @@ func _play_state_animation() -> void:
 		animation_player.play(anim_name, 0.15)
 
 
-# --- Agachar -----------------------------------------------------------------
+# --- Crouch ------------------------------------------------------------------
 
 func _update_crouch() -> void:
 	if not crouch_is_toggle:
@@ -390,10 +389,10 @@ func _has_headroom() -> bool:
 	return _ray(from, to).is_empty()
 
 
-# --- Esconder ----------------------------------------------------------------
+# --- Hide --------------------------------------------------------------------
 
-## Marca o personagem como escondido (inimigos não o veem) enquanto houver
-## alguma "fonte" ativa. Use de scripts ou pelo bloco "Chamar Função" do grafo.
+## Marks the character as hidden (enemies can't see it) while any "source" is
+## active. Use it from scripts or with the graph node "Set Hidden".
 func set_hide_source(source: Object, active: bool) -> void:
 	if active:
 		_hide_sources[source] = true
@@ -405,7 +404,7 @@ func set_hide_source(source: Object, active: bool) -> void:
 		hidden_changed.emit(h)
 
 
-# --- Bordas ------------------------------------------------------------------
+# --- Ledges ------------------------------------------------------------------
 
 func _try_ledge_grab() -> void:
 	if not ledge_grab_enabled or velocity.y > 1.5:
@@ -423,13 +422,13 @@ func _try_ledge_grab() -> void:
 		return
 	var head := global_position + Vector3.UP * (ledge_max_height + 0.1)
 	if not _ray(head, head + fwd * (body_radius + ledge_reach)).is_empty():
-		return  # parede continua acima: não é borda
+		return  # wall continues above: not a ledge
 	var probe: Vector3 = wall.position - wall_normal * 0.15
 	probe.y = head.y
 	var top := _ray(probe, Vector3(probe.x, global_position.y + ledge_min_height * 0.5, probe.z))
 	if top.is_empty() or (top.normal as Vector3).dot(Vector3.UP) < 0.7:
 		return
-	# Bordas baixas (caixas, degraus) não são agarradas: o jogador simplesmente pula em cima.
+	# Low edges (boxes, steps) are not grabbed: the player just jumps on top.
 	var floor_y := global_position.y - 5.0
 	var ground := _ray(global_position + Vector3.UP * 0.1, global_position + Vector3.DOWN * 5.0)
 	if not ground.is_empty():
@@ -479,7 +478,7 @@ func _drop_from_ledge() -> void:
 	_set_state(State.AIR)
 
 
-# --- Vida / morte ------------------------------------------------------------
+# --- Life / death ------------------------------------------------------------
 
 func _kill(reason: StringName) -> void:
 	var g = NTUtil.game(self)
@@ -489,7 +488,7 @@ func _kill(reason: StringName) -> void:
 		die()
 
 
-## Chame isto (ou NTGame.kill_player) para matar o jogador.
+## Call this (or NTGame.kill_player) to kill the player.
 func die() -> void:
 	if state == State.DEAD:
 		return
@@ -509,14 +508,14 @@ func respawn_at(t: Transform3D) -> void:
 	respawned.emit()
 
 
-# --- Estados de animação -----------------------------------------------------
+# --- Animation states --------------------------------------------------------
 
-## Ativa um estado de condição "Manual" (ex.: "Puxar objeto", "Acenar").
+## Turns on a state with the "Manual" condition (e.g. "Pull Object", "Wave").
 func play_anim_state(state_name: String) -> void:
 	_manual_anim_states[state_name] = true
 
 
-## Desativa um estado "Manual".
+## Turns off a "Manual" state.
 func stop_anim_state(state_name: String) -> void:
 	_manual_anim_states.erase(state_name)
 
@@ -539,7 +538,7 @@ func _update_anim_states(delta: float) -> void:
 	if current_anim_state and current_anim_state.play_to_end and animation_player.is_playing() \
 			and animation_player.current_animation == current_anim_state.animation \
 			and animation_states.find(best) > animation_states.find(current_anim_state):
-		return  # espera terminar (a não ser que o novo esteja mais acima na lista)
+		return  # wait until it ends (unless the new one is higher in the list)
 	_enter_anim_state(best)
 
 
@@ -611,15 +610,15 @@ func _get_behavior_runner() -> Node:
 
 
 func _on_anim_finished(anim_name: StringName) -> void:
-	# Estados manuais "tocar até o fim" se desligam sozinhos ao terminar.
+	# Manual "play to end" states turn themselves off when finished.
 	if current_anim_state and current_anim_state.condition == "manual" and current_anim_state.play_to_end \
 			and anim_name == current_anim_state.animation:
 		_manual_anim_states.erase(current_anim_state.state_name)
 
 
-# --- Sockets (objetos presos em ossos) ---------------------------------------
+# --- Sockets (objects attached to bones) -------------------------------------
 
-## Nó que guarda os sockets (BoneAttachment3D).
+## Node that holds the sockets (BoneAttachment3D).
 const SOCKETS_NODE := "Sockets"
 
 
@@ -636,11 +635,11 @@ func get_socket_names() -> PackedStringArray:
 	return out
 
 
-## Coloca um objeto (Node3D ou PackedScene) no socket. Retorna o nó colocado.
+## Attaches an object (Node3D or PackedScene) to the socket. Returns the attached node.
 func attach_to_socket(socket_name: String, what: Variant, replace := true) -> Node3D:
 	var sock := get_socket(socket_name)
 	if sock == null:
-		push_warning("CharacterSystem: socket '%s' não existe." % socket_name)
+		push_warning("CharacterSystem: socket '%s' does not exist." % socket_name)
 		return null
 	if replace:
 		for c in sock.get_children():
@@ -659,7 +658,7 @@ func attach_to_socket(socket_name: String, what: Variant, replace := true) -> No
 	return node
 
 
-## Remove (e apaga) o que estiver no socket.
+## Removes (and frees) whatever is in the socket.
 func detach_from_socket(socket_name: String) -> void:
 	var sock := get_socket(socket_name)
 	if sock:
@@ -682,7 +681,7 @@ func _find_skeleton_in(n: Node) -> Skeleton3D:
 	return null
 
 
-## Reconecta os sockets ao esqueleto (ex.: depois de trocar o modelo).
+## Reconnects the sockets to the skeleton (e.g. after swapping the model).
 func _fix_sockets() -> void:
 	var c := get_node_or_null(NodePath(SOCKETS_NODE))
 	if c == null:
@@ -700,7 +699,7 @@ func _fix_sockets() -> void:
 				ba.bone_name = bone
 
 
-# --- Sons --------------------------------------------------------------------
+# --- Sounds ------------------------------------------------------------------
 
 func _on_footstep_sound(_running: bool) -> void:
 	_play_sound(&"footstep")

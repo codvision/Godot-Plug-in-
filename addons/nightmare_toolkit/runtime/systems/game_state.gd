@@ -1,14 +1,14 @@
 extends Node
-## Autoload "NTGame": morte, ponto de renascimento, flags de progresso,
-## fade de tela e save/load simples em JSON.
+## Autoload "NTGame": death, respawn point, progress flags, screen fade and
+## simple JSON save/load.
 
 signal checkpoint_reached(id: StringName)
 signal player_died(reason: StringName)
 signal player_respawned
 signal flag_changed(flag: StringName, value: Variant)
 
-## Se true, recarrega a cena inteira ao morrer (reseta tudo, estilo clássico).
-## Se false, só teleporta o jogador e manda os objetos/inimigos se resetarem.
+## If true, reloads the whole scene on death (resets everything, classic style).
+## If false, only teleports the player and tells objects/enemies to reset.
 var reload_scene_on_death := false
 var death_delay := 1.2
 var fade_time := 0.6
@@ -40,7 +40,7 @@ func _ready() -> void:
 	layer.add_child(_fade_rect)
 
 
-# --- Jogador -----------------------------------------------------------------
+# --- Player ------------------------------------------------------------------
 
 func register_player(p: Node3D) -> void:
 	player = p
@@ -97,7 +97,7 @@ func _teleport(t: Transform3D) -> void:
 
 # --- Checkpoints -------------------------------------------------------------
 
-## Define onde o personagem renasce ao morrer.
+## Sets where the character respawns after dying.
 func set_respawn_point(t: Transform3D, id: StringName = &"") -> void:
 	current_checkpoint_id = id
 	_has_checkpoint = true
@@ -105,7 +105,7 @@ func set_respawn_point(t: Transform3D, id: StringName = &"") -> void:
 	checkpoint_reached.emit(id)
 
 
-## Usa a posição de um nó como ponto de renascimento.
+## Uses a node's position as the respawn point.
 func reach_checkpoint(checkpoint: Node3D) -> void:
 	var raw = checkpoint.get("checkpoint_id")
 	var id := StringName(str(raw)) if raw != null else StringName(str(checkpoint.name))
@@ -151,7 +151,7 @@ func save_game(slot: int = 0) -> bool:
 	}
 	var f := FileAccess.open(_slot_path(slot), FileAccess.WRITE)
 	if f == null:
-		push_error("NTGame: não foi possível salvar no slot %d" % slot)
+		push_error("NTGame: could not save to slot %d" % slot)
 		return false
 	f.store_string(JSON.stringify(data, "\t"))
 	return true
@@ -162,7 +162,7 @@ func load_game(slot: int = 0) -> bool:
 		return false
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(_slot_path(slot)))
 	if typeof(data) != TYPE_DICTIONARY:
-		push_error("NTGame: save corrompido no slot %d" % slot)
+		push_error("NTGame: corrupted save in slot %d" % slot)
 		return false
 	flags = data.get("flags", {})
 	current_checkpoint_id = StringName(data.get("checkpoint", ""))

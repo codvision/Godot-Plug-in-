@@ -1,6 +1,6 @@
 @tool
 extends EditorNode3DGizmoPlugin
-## Desenha no viewport o cone de visão e o raio de audição dos NTEnemy.
+## Draws the sight cone and hearing radius of NTEnemy nodes in the viewport.
 
 
 func _init() -> void:

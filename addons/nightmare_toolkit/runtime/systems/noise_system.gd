@@ -1,7 +1,7 @@
 extends Node
-## Autoload "NTNoise": barramento global de ruído.
-## Qualquer coisa pode chamar NTNoise.emit_noise(pos, raio) e os inimigos
-## (NTEnemy) que estiverem dentro do raio vão investigar.
+## Autoload "NTNoise": global noise bus.
+## Anything can call NTNoise.emit_noise(position, radius) and the enemies
+## (NTEnemy) within the radius will investigate.
 
 signal noise_emitted(position: Vector3, radius: float, source: Node)
 

@@ -1,14 +1,14 @@
 @tool
 extends EditorPlugin
-## Nightmare Toolkit: registra autoloads, ações de input, configurações de
-## projeto, o dock "Nightmare" e os gizmos de visão/câmera.
+## Nightmare Toolkit: registers autoloads, input actions, project settings,
+## the "Nightmare" dock, editors and gizmos.
 
 const AUTOLOADS := {
 	"NTNoise": "res://addons/nightmare_toolkit/runtime/systems/noise_system.gd",
 	"NTGame": "res://addons/nightmare_toolkit/runtime/systems/game_state.gd",
 }
 
-## ação -> lista de eventos: KEY_* (tecla), ["btn", JOY_BUTTON_*], ["axis", JOY_AXIS_*, valor]
+## action -> events: KEY_* (key), ["btn", JOY_BUTTON_*], ["axis", JOY_AXIS_*, value]
 const INPUT_ACTIONS := {
 	"nt_move_left": [KEY_A, KEY_LEFT, ["axis", JOY_AXIS_LEFT_X, -1.0], ["btn", JOY_BUTTON_DPAD_LEFT]],
 	"nt_move_right": [KEY_D, KEY_RIGHT, ["axis", JOY_AXIS_LEFT_X, 1.0], ["btn", JOY_BUTTON_DPAD_RIGHT]],
@@ -20,7 +20,7 @@ const INPUT_ACTIONS := {
 	"nt_interact": [KEY_E, ["axis", JOY_AXIS_TRIGGER_LEFT, 1.0], ["btn", JOY_BUTTON_RIGHT_SHOULDER]],
 }
 
-## nome -> [valor padrão, tipo, dica]
+## name -> [default value, type, hint]
 const SETTINGS := {
 	"nightmare_toolkit/gameplay/reload_scene_on_death": [false, TYPE_BOOL, ""],
 	"nightmare_toolkit/gameplay/death_delay": [1.2, TYPE_FLOAT, "0,5,0.05"],
@@ -50,7 +50,7 @@ func _enter_tree() -> void:
 	add_control_to_dock(DOCK_SLOT_RIGHT_UL, _dock)
 	_graph_panel = preload("res://addons/nightmare_toolkit/editor/nt_graph_editor.gd").new()
 	_graph_panel.set("plugin", self)
-	add_control_to_bottom_panel(_graph_panel, "Comportamento")
+	add_control_to_bottom_panel(_graph_panel, "Behavior")
 	_inspector_plugin = preload("res://addons/nightmare_toolkit/editor/nt_inspector_plugin.gd").new()
 	_inspector_plugin.set("open_callback", open_character_editor)
 	add_inspector_plugin(_inspector_plugin)
@@ -96,7 +96,7 @@ func _on_behavior_exec(runner_path: String, id: String) -> void:
 	preload("res://addons/nightmare_toolkit/editor/nt_graph_editor.gd").broadcast_flash(runner_path, id)
 
 
-# --- Configurador de Personagem ----------------------------------------------
+# --- Character Configurator --------------------------------------------------
 
 func open_animation_editor(ch: Object) -> void:
 	if not ch is Node:
@@ -118,7 +118,7 @@ func open_character_editor(ch: Object) -> void:
 	_char_window.call("open", ch)
 
 
-## Clique duplo num CharacterSystem no painel Cena abre o Configurador.
+## Double-clicking a CharacterSystem in the Scene dock opens the Configurator.
 func _input(event: InputEvent) -> void:
 	var mb := event as InputEventMouseButton
 	if mb == null or not mb.double_click or not mb.pressed or mb.button_index != MOUSE_BUTTON_LEFT:
@@ -155,7 +155,7 @@ func _get_scene_tree() -> Tree:
 	return null
 
 
-## Um CharacterSystem novo (sem filhos) se monta sozinho.
+## A new CharacterSystem (no children) builds itself.
 func _on_node_added(n: Node) -> void:
 	if n is CharacterSystem and n.get_child_count() == 0 and not n.has_meta(Builder.META_BUILT):
 		_build_new_character.call_deferred(n)
@@ -173,7 +173,7 @@ func _build_new_character(n: Node) -> void:
 		EditorInterface.call("mark_scene_as_unsaved")
 
 
-# --- Abre o painel "Comportamento" ao selecionar um grafo ou executor --------
+# --- Open the "Behavior" panel when a graph or runner is selected ------------
 
 func _handles(object: Object) -> bool:
 	return object is NTBehaviorRunner or object is NTBehaviorGraph
@@ -204,15 +204,15 @@ func _disable_plugin() -> void:
 		remove_autoload_singleton(n)
 
 
-## Conserta autoloads quebrados (ex.: depois de apagar e colar a pasta do plugin,
-## o Godot 4.4+ perde o UID antigo e não acha mais os arquivos).
+## Repairs broken autoloads (e.g. after deleting and pasting the plugin folder,
+## Godot 4.4+ loses the old UID and can't find the files).
 func _repair_autoloads() -> void:
 	var changed := false
 	for n in AUTOLOADS:
 		var key: String = "autoload/" + str(n)
 		var wanted: String = "*" + str(AUTOLOADS[n])
 		if not ProjectSettings.has_setting(key):
-			continue  # plugin desativado de propósito: não mexe
+			continue  # plugin disabled on purpose: leave it
 		var current: String = str(ProjectSettings.get_setting(key))
 		var path := current.trim_prefix("*")
 		var ok := false
@@ -227,7 +227,7 @@ func _repair_autoloads() -> void:
 			print("Nightmare Toolkit: autoload %s consertado (%s -> %s)." % [n, current, wanted])
 	if changed:
 		ProjectSettings.save()
-		push_warning("Nightmare Toolkit: autoloads consertados. Reinicie o editor (Projeto → Recarregar Projeto Atual) para sumirem os erros.")
+		push_warning("Nightmare Toolkit: autoloads repaired. Restart the editor (Project → Reload Current Project) to clear the errors.")
 
 
 func install_input_actions(overwrite: bool) -> void:

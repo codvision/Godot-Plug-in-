@@ -1,6 +1,6 @@
 @tool
 extends RefCounted
-## Monta as peças (componentes) de um CharacterSystem no editor.
+## Builds the parts (components) of a CharacterSystem in the editor.
 
 const RT := "res://addons/nightmare_toolkit/runtime/"
 const SCRIPT_PERSONAGEM := RT + "player/nt_personagem.gd"
@@ -17,7 +17,7 @@ static func scripted(base: Node, script_path: String, node_name: String) -> Node
 
 static func make_collision() -> CollisionShape3D:
 	var cs := CollisionShape3D.new()
-	cs.name = "Colisao"
+	cs.name = "Collision"
 	var s := CapsuleShape3D.new()
 	s.radius = 0.3
 	s.height = 1.2
@@ -41,7 +41,7 @@ static func make_visual() -> Node3D:
 
 static func make_animation_player() -> AnimationPlayer:
 	var ap := AnimationPlayer.new()
-	ap.name = "Animacoes"
+	ap.name = "Animations"
 	return ap
 
 
@@ -54,12 +54,12 @@ static func make_camera(target: Node) -> Camera3D:
 
 
 static func make_behavior() -> Node:
-	var r := scripted(Node.new(), SCRIPT_BEHAVIOR, "Comportamento")
+	var r := scripted(Node.new(), SCRIPT_BEHAVIOR, "Behavior")
 	r.set("graph", NTBehaviorGraph.create_starter())
 	return r
 
 
-## Monta o personagem completo. `ch` precisa estar na árvore.
+## Builds the complete character. `ch` must be inside the tree.
 static func build_default(ch: Node, scene_root: Node, with_camera: bool) -> void:
 	var cs := make_collision()
 	ch.add_child(cs, true)
@@ -78,7 +78,7 @@ static func build_default(ch: Node, scene_root: Node, with_camera: bool) -> void
 	ch.set_meta(META_BUILT, true)
 
 
-## Define o dono (para salvar na cena) sem quebrar cenas instanciadas (modelos .glb).
+## Sets the owner (so it's saved in the scene) without breaking instanced scenes (.glb models).
 static func own(n: Node, scene_root: Node) -> void:
 	if n == scene_root:
 		pass

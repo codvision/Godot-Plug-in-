@@ -1,5 +1,5 @@
 extends CanvasLayer
-## HUD de depuração da demo: estado do jogador, se está escondido e controles.
+## Demo debug HUD: player state, hidden status and controls.
 
 var _label: Label
 
@@ -20,5 +20,5 @@ func _process(_delta: float) -> void:
 	if p:
 		st = CharacterSystem.State.keys()[p.state]
 		hidden = p.is_hidden
-	_label.text = "Estado: %s   Escondido: %s\n" % [st, "SIM" if hidden else "não"] \
-		+ "A/D andar · W/S profundidade · Shift correr · Ctrl agachar · Espaço pular/subir borda"
+	_label.text = "State: %s   Hidden: %s\n" % [st, "YES" if hidden else "no"] \
+		+ "A/D move · W/S depth · Shift run · Ctrl crouch · Space jump/climb ledge"

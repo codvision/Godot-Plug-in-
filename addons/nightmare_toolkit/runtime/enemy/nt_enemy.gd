@@ -1,9 +1,9 @@
 @tool
 class_name NTEnemy
 extends CharacterBody3D
-## Inimigo com visão (cone + linha de visão), audição (NTNoise), medidor de
-## suspeita, patrulha por Path3D, investigação, perseguição, busca e captura.
-## No editor desenha o cone de visão e o raio de audição (gizmo).
+## Enemy with sight (cone + line of sight), hearing (NTNoise), suspicion meter,
+## Path3D patrol, investigation, chase, search and catch.
+## In the editor it draws its sight cone and hearing radius (gizmo).
 
 signal state_changed(old_state: int, new_state: int)
 signal player_spotted
@@ -16,7 +16,7 @@ enum State { IDLE, PATROL, INVESTIGATE, CHASE, SEARCH, RETURN, CATCH }
 @export var start_state: State = State.PATROL
 @export var active := true
 
-@export_group("Visão")
+@export_group("Sight")
 @export var sight_range := 9.0:
 	set(v):
 		sight_range = v
@@ -29,31 +29,31 @@ enum State { IDLE, PATROL, INVESTIGATE, CHASE, SEARCH, RETURN, CATCH }
 	set(v):
 		eye_height = v
 		update_gizmos()
-## Camadas que bloqueiam a visão (paredes, móveis).
+## Layers that block sight (walls, furniture).
 @export_flags_3d_physics var sight_mask := 1
-## Segundos de visão contínua (de perto) até começar a perseguir.
+## Seconds of continuous sight (up close) before starting the chase.
 @export var detection_time := 0.7
 @export var suspicion_decay := 0.35
-## Visão periférica: a esta distância percebe o jogador mesmo fora do cone.
+## Peripheral sense: within this distance it notices the player even outside the cone.
 @export var proximity_radius := 1.2:
 	set(v):
 		proximity_radius = v
 		update_gizmos()
-## Se o jogador se esconder enquanto está sendo perseguido e visto, é encontrado.
+## If the player hides while being chased and seen, it is still found.
 @export var sees_hiding_when_chasing := true
 
-@export_group("Audição")
+@export_group("Hearing")
 @export var hearing_multiplier := 1.0:
 	set(v):
 		hearing_multiplier = v
 		update_gizmos()
-## Apenas para o gizmo: mostra até onde um passo de corrida (8 m) é ouvido.
+## Gizmo only: shows how far a running footstep (8 m) is heard.
 @export var gizmo_reference_noise := 8.0:
 	set(v):
 		gizmo_reference_noise = v
 		update_gizmos()
 
-@export_group("Movimento")
+@export_group("Movement")
 @export var patrol_speed := 1.4
 @export var investigate_speed := 2.0
 @export var chase_speed := 3.6
@@ -64,7 +64,7 @@ enum State { IDLE, PATROL, INVESTIGATE, CHASE, SEARCH, RETURN, CATCH }
 @export var use_navigation := true
 @export var arrive_distance := 0.4
 
-@export_group("Comportamento")
+@export_group("Behavior")
 @export var investigate_wait := 2.5
 @export var search_duration := 5.0
 @export var lose_sight_time := 2.5
@@ -72,9 +72,9 @@ enum State { IDLE, PATROL, INVESTIGATE, CHASE, SEARCH, RETURN, CATCH }
 @export var kill_on_catch := true
 @export var shake_camera_on_spot := 0.35
 
-@export_group("Referências")
+@export_group("References")
 @export var animation_player: AnimationPlayer
-## Estado -> animação. Ex.: {"PATROL": "walk", "CHASE": "run"}
+## State -> animation. E.g. {"PATROL": "walk", "CHASE": "run"}
 @export var state_animations: Dictionary = {}
 @export var debug_label := false
 
@@ -163,7 +163,7 @@ func _physics_process(delta: float) -> void:
 		_label.modulate = Color.WHITE.lerp(Color.RED, suspicion)
 
 
-# --- Percepção ---------------------------------------------------------------
+# --- Perception --------------------------------------------------------------
 
 func _check_sight() -> bool:
 	if _player == null:
@@ -224,7 +224,7 @@ func _on_noise(pos: Vector3, radius: float, _source: Node) -> void:
 	_set_state(State.INVESTIGATE)
 
 
-# --- Estados -----------------------------------------------------------------
+# --- States ------------------------------------------------------------------
 
 func _do_patrol(delta: float) -> void:
 	if patrol_path == null or patrol_path.curve == null or patrol_path.curve.point_count == 0:
@@ -314,7 +314,7 @@ func _set_state(s: int) -> void:
 			animation_player.play(state_animations[key], 0.2)
 
 
-## Chamado pelo NTGame no respawn do jogador.
+## Called by NTGame when the player respawns.
 func nt_reset() -> void:
 	global_transform = _spawn
 	velocity = Vector3.ZERO
@@ -325,9 +325,9 @@ func nt_reset() -> void:
 	_set_state(start_state)
 
 
-# --- Locomoção ---------------------------------------------------------------
+# --- Locomotion --------------------------------------------------------------
 
-## Move em direção ao ponto. Retorna true ao chegar.
+## Moves toward the point. Returns true when it arrives.
 func _move_to(point: Vector3, speed: float, delta: float) -> bool:
 	if NTUtil.flat(point - global_position).length() <= arrive_distance:
 		_stop(delta)
@@ -356,7 +356,7 @@ func _face(dir: Vector3, delta: float) -> void:
 	dir = NTUtil.flat(dir)
 	if dir.length() < 0.01:
 		return
-	# Gira só no eixo vertical, por ângulo (estável mesmo virando 180°). Frente = -Z.
+	# Rotate only around the vertical axis, by angle (stable even at 180°). Front = -Z.
 	var fwd := -global_basis.z
 	var cur_yaw := atan2(-fwd.x, -fwd.z)
 	var target_yaw := atan2(-dir.x, -dir.z)
