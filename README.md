@@ -57,10 +57,12 @@ A socket-based ledge system with smart detection, hand placement and climbing.
    - a ledge drop (lip) and the top inset.
 3. **Detection:** when the character jumps into a CSClimbable, the system checks the hand sockets. The edge must be **within reach of the hands** (+ *Reach above the hands*), close to the wall and in front of the character. *Detect ledges on* chooses between **Climbable zones + any wall**, **Only Climbable zones** and **Any wall (raycast)**.
 4. **Grab:** the body snaps under the edge, faces the wall, and **both hands are placed on the edge with IK** (SkeletonIK3D, one per arm, root = *Arm bones in IK chain* above the hand). Spacing and offsets are configurable.
-5. **While hanging:**
-   - **left/right** to shimmy along the edge (limited to the box ends);
-   - **Jump** (or forward + Run) to **climb up**: the body is pulled up and the hands let go at 60%. The duration follows the climbing animation (*Climb duration = climb animation*);
-   - **Crouch** to drop.
+5. **While hanging** the character **stays on the ledge even with no keys pressed**:
+   - **W** (`nt_move_forward`) **climbs up**: the Climbing animation plays, the body is pulled up and the hands let go at 60%. The duration follows the climbing animation (*Climb duration = climb animation*);
+   - **S** (`nt_move_back`) **drops** from the ledge;
+   - **A / D** shimmy along the edge (limited to the box ends);
+   - if W/S was already held while jumping, release it and press it again;
+   - options: *Climb up automatically after grabbing* (also per CSClimbable) and *Hold toward wall to climb (s)*.
 6. **Animations:** the states **Hanging**, **Shimmy Left**, **Shimmy Right** and **Climbing** (Animation Editor → Create Default States). Mixamo names like *Hanging Idle*, *Left/Right Shimmy* and *Braced Hang To Crouch* are detected. A CSClimbable can override them.
 7. **Graph:**
    - events: **On Ledge Grabbed** (ledge point + climbable), **On Climbed Up**, **On Ledge Released**;

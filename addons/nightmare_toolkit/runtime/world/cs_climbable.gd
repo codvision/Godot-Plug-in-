@@ -14,6 +14,8 @@ extends Area3D
 @export var allow_climb_up := true
 ## The character can move sideways along the ledge while hanging.
 @export var allow_shimmy := true
+## Climbs up automatically right after grabbing (no input needed).
+@export var auto_climb_up := false
 
 @export_group("Animations (optional overrides)")
 ## Animation played while hanging here (empty = the character's "Hanging" state).

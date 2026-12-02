@@ -73,6 +73,12 @@ enum State { IDLE, WALK, RUN, CROUCH, AIR, HANG, CLIMB, DEAD }
 ## Gap between the body and the wall while hanging.
 @export var hang_wall_gap := 0.02
 @export var climb_time := 0.45
+## Climb automatically right after grabbing (no input needed).
+@export var auto_climb_up := false
+## How long (s) W must be held to climb up (0 = as soon as it is pressed).
+@export var climb_hold_time := 0.0
+## After dropping/climbing, ledges can't be grabbed again for this long (s).
+@export var regrab_cooldown := 0.35
 ## Uses the length of the climbing animation as the climb duration.
 @export var match_climb_animation := true
 ## Move sideways along the ledge while hanging.
@@ -192,6 +198,11 @@ var _ik_targets: Array = []
 var _ik_weight := 0.0
 var _ik_tween: Tween
 var _anim_override := false
+var _hang_time := 0.0
+var _hang_hold := 0.0
+var _hang_input_armed := false
+var _regrab_block := 0.0
+var _warned_no_hang_anim := false
 var _last_fall_speed := 0.0
 var _sound_players := {}
 var current_anim_state: CSAnimState
@@ -281,6 +292,8 @@ func _physics_process(delta: float) -> void:
 
 	if not is_on_floor():
 		_try_ledge_grab(input_dir)
+		if state == State.HANG or state == State.CLIMB:
+			return  # just grabbed a ledge: keep the HANG state (don't switch to AIR)
 
 	_update_state(input_dir)
 
@@ -288,14 +301,12 @@ func _physics_process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not input_enabled or not use_builtin_input or state == State.DEAD:
 		return
+	if state == State.HANG or state == State.CLIMB:
+		return  # while hanging only W (climb) and S (drop) are used, see _process_hang
 	if event.is_action_pressed("nt_jump"):
 		_jump_buffer = jump_buffer_time
-		if state == State.HANG:
-			_climb_ledge()
 	if can_crouch and crouch_is_toggle and event.is_action_pressed("nt_crouch"):
 		_crouching = not _crouching
-	if state == State.HANG and event.is_action_pressed("nt_crouch"):
-		_drop_from_ledge()
 
 
 # --- Input / movement --------------------------------------------------------
@@ -361,6 +372,7 @@ func _apply_gravity(delta: float) -> void:
 
 
 func _update_timers(delta: float) -> void:
+	_regrab_block = maxf(_regrab_block - delta, 0.0)
 	_jump_buffer = max(_jump_buffer - delta, 0.0)
 	if is_on_floor():
 		_coyote = coyote_time
@@ -522,7 +534,7 @@ func _exit_climbable(c: Node) -> void:
 
 
 func _try_ledge_grab(input_dir: Vector3) -> void:
-	if not ledge_grab_enabled or velocity.y > 1.5:
+	if not ledge_grab_enabled or velocity.y > 1.5 or _regrab_block > 0.0:
 		return
 	# 1) Interactive climb zones (CSClimbable), checked with the hands' reach.
 	if ledge_detection != 2:
@@ -610,26 +622,52 @@ func _grab_ledge(ledge: Dictionary, climbable: Node) -> void:
 	facing = -(ledge.normal as Vector3)
 	_update_facing(Vector3.ZERO, 1.0)
 	_shimmy_dir = 0.0
+	_hang_time = 0.0
+	_hang_hold = 0.0
+	_hang_input_armed = absf(Input.get_axis("nt_move_back", "nt_move_forward")) < 0.3
+	_jump_buffer = 0.0
 	_set_state(State.HANG)
+	_update_anim_states(0.0)  # switch to the Hanging animation right away
 	_start_hand_ik()
+	_check_ledge_animations()
 	_play_ledge_override("hang_animation")
 	ledge_grabbed.emit(ledge.point, ledge.normal, climbable)
 
 
 func _process_hang(delta: float) -> void:
 	_shimmy_dir = 0.0
-	if not input_enabled:
-		return
-	var input_dir := _get_input_direction()
-	var n: Vector3 = _ledge_normal
-	if input_dir.dot(-n) > 0.6 and _wants_run():
+	_hang_time += delta
+	var auto := auto_climb_up or (_ledge_climbable != null and bool(_ledge_climbable.get("auto_climb_up")))
+	if auto and _hang_time >= 0.2:
 		_climb_ledge()
 		return
+	if not input_enabled or not use_builtin_input:
+		return  # graph-controlled: use Climb Up / Drop From Ledge nodes
+	var n: Vector3 = _ledge_normal
+	# The character stays hanging with no input. W (nt_move_forward) climbs,
+	# S (nt_move_back) drops. The key must be pressed AFTER grabbing (if it was
+	# already held during the jump, release it first).
+	var up_down := Input.get_axis("nt_move_back", "nt_move_forward")
+	if absf(up_down) < 0.3:
+		_hang_input_armed = true
+		_hang_hold = 0.0
+	elif _hang_input_armed:
+		if up_down > 0.0:
+			_hang_hold += delta
+			if _hang_hold >= climb_hold_time:
+				_climb_ledge()
+				return
+		else:
+			_drop_from_ledge()
+			return
 	var allow := can_shimmy and (_ledge_climbable == null or bool(_ledge_climbable.get("allow_shimmy")))
 	if not allow:
 		return
+	# Shimmy with A/D only (W/S are reserved for climb/drop).
+	var side_axis := Input.get_axis("nt_move_left", "nt_move_right")
+	var side_dir := axis_to_world(Vector2(side_axis, 0.0))
 	var t: Vector3 = _ledge.get("tangent", Vector3.UP.cross(n).normalized())
-	var side := input_dir.dot(t)
+	var side := side_dir.dot(t)
 	if absf(side) < 0.3:
 		return
 	var step := t * signf(side) * shimmy_speed * delta
@@ -673,6 +711,8 @@ func _climb_ledge() -> void:
 	if _ledge_climbable and not bool(_ledge_climbable.get("allow_climb_up")):
 		return
 	_set_state(State.CLIMB)
+	_update_anim_states(0.0)  # switch to the Climbing animation right away
+	_jump_buffer = 0.0
 	var dur := climb_time
 	var override_time := float(_ledge_climbable.get("climb_time_override")) if _ledge_climbable else 0.0
 	if override_time > 0.0:
@@ -730,12 +770,32 @@ func _drop_from_ledge() -> void:
 
 
 func _end_ledge() -> void:
+	_regrab_block = regrab_cooldown
 	_ledge = {}
 	_ledge_climbable = null
 	_shimmy_dir = 0.0
 	if _anim_override:
 		_anim_override = false
 		current_anim_state = null  # let the animation states take over again
+
+
+## Warns once if there is no animation for hanging/climbing (helps setup).
+func _check_ledge_animations() -> void:
+	if _warned_no_hang_anim or animation_player == null:
+		return
+	var has_override := _ledge_climbable != null and StringName(str(_ledge_climbable.get("hang_animation"))) != &""
+	if has_override:
+		return
+	var found := false
+	if animation_states.is_empty():
+		found = state_animations.has("HANG")
+	else:
+		for st in animation_states:
+			if st and st.enabled and st.animation != &"" and st.condition in ["hang", "shimmy_left", "shimmy_right"]:
+				found = true
+	if not found:
+		_warned_no_hang_anim = true
+		push_warning("CharacterSystem '%s': no animation for hanging. Add a \"Hanging\" state with an animation in the Animation Editor (Create Default States), or set hang_animation on the CSClimbable." % name)
 
 
 ## Plays the climbable's own animation (hang_animation / climb_animation) if set.
@@ -1141,13 +1201,35 @@ func _update_anim_states(delta: float) -> void:
 		if st and st.enabled and st.animation != &"" and _anim_condition(st):
 			best = st
 			break
+	var on_ledge := state == State.HANG or state == State.CLIMB
+	if best == null and on_ledge:
+		_play_ledge_fallback()
+		return
 	if best == null or best == current_anim_state:
 		return
-	if current_anim_state and current_anim_state.play_to_end and animation_player.is_playing() \
+	# Hanging/Climbing always interrupt "play to end" animations (jump, landing...).
+	if not on_ledge and current_anim_state and current_anim_state.play_to_end and animation_player.is_playing() \
 			and animation_player.current_animation == current_anim_state.animation \
 			and animation_states.find(best) > animation_states.find(current_anim_state):
 		return  # wait until it ends (unless the new one is higher in the list)
 	_enter_anim_state(best)
+
+
+## No Hanging/Climbing state configured: play an animation whose name looks right.
+var _fallback_anim: StringName = &""
+
+
+func _play_ledge_fallback() -> void:
+	var cond := "hang" if state == State.HANG else "climb"
+	var anim := CSAnimState.guess_animation(cond, animation_player.get_animation_list())
+	if anim == &"" or (anim == _fallback_anim and animation_player.current_animation == String(anim)):
+		return
+	_fallback_anim = anim
+	current_anim_state = null
+	var a := animation_player.get_animation(anim)
+	if a:
+		a.loop_mode = Animation.LOOP_LINEAR if cond == "hang" else Animation.LOOP_NONE
+	animation_player.play(anim, 0.15)
 
 
 func _enter_anim_state(st: CSAnimState) -> void:
