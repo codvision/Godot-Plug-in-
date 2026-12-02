@@ -68,11 +68,21 @@ enum State { IDLE, WALK, RUN, CROUCH, AIR, HANG, CLIMB, DEAD }
 @export var ledge_max_height := 1.5
 @export var ledge_min_height := 0.6
 @export var ledge_reach := 0.45
-## Distance from the feet to the ledge while hanging.
+## Places the body so the HANDS of the hanging animation are exactly on the
+## ledge (measured from the skeleton, works with any model size). Off = the
+## feet are put `hang_offset` below the ledge.
+@export var align_hands_to_ledge := true
+## Fallback distance from the feet to the ledge while hanging (used when the
+## hands can't be measured: no skeleton, no hand bones or no hanging animation).
 @export var hang_offset := 1.05
 ## Gap between the body and the wall while hanging.
 @export var hang_wall_gap := 0.02
+## Climb duration when there is no climbing animation (or match_climb_animation is off).
 @export var climb_time := 0.45
+## Animations WITHOUT root motion: part of the climb (0-1) used to rise; the
+## body then moves forward onto the top. Animations WITH root motion follow
+## their own movement (motion warping) and ignore this.
+@export_range(0.2, 0.95) var climb_rise_portion := 0.6
 ## Climb automatically right after grabbing (no input needed).
 @export var auto_climb_up := false
 ## How long (s) W must be held to climb up (0 = as soon as it is pressed).
@@ -210,6 +220,12 @@ var _manual_anim_states := {}
 var _land_timer := 0.0
 var _turning := false
 var _moving_depth := false
+var _visual_base_pos := Vector3.ZERO
+var _visual_offset := Vector3.ZERO  # body-local offset of visual_root (climb warping)
+var _settle_tween: Tween
+var _climb: Dictionary = {}         # data of the climb in progress
+var _track_cache := {}              # animation id -> {normalized bone: {p, r, s}}
+static var _bone_re := RegEx.create_from_string("^mixamorig\\d*[:_\\s]?")
 
 
 func _ready() -> void:
@@ -236,6 +252,8 @@ func _ready() -> void:
 	died.connect(_play_sound.bind(&"death"))
 	if animation_player and not animation_player.animation_finished.is_connected(_on_anim_finished):
 		animation_player.animation_finished.connect(_on_anim_finished)
+	if visual_root and visual_root != self:
+		_visual_base_pos = visual_root.position
 	_fix_sockets()
 	_setup_hand_ik.call_deferred()
 
@@ -252,6 +270,7 @@ func _physics_process(delta: float) -> void:
 			move_and_slide()
 			return
 		State.CLIMB:
+			_process_climb(delta)
 			return
 		State.HANG:
 			_process_hang(delta)
@@ -613,14 +632,22 @@ func _grab_ledge(ledge: Dictionary, climbable: Node) -> void:
 	_ledge_climbable = climbable
 	_ledge_top = ledge.point
 	_ledge_normal = ledge.normal
+	_climb = {}
+	_kill_settle()
+	_set_visual_offset(Vector3.ZERO)
+	# Provisional position (fixed offset), then the real one measured from the
+	# skeleton: the hands of the hanging pose go exactly onto the ledge.
 	var hang_pos: Vector3 = (ledge.point as Vector3) + (ledge.normal as Vector3) * (body_radius + hang_wall_gap)
 	hang_pos.y = (ledge.point as Vector3).y - hang_offset
-	if ledge.has("min_y"):
-		hang_pos.y = maxf(hang_pos.y, float(ledge.min_y))
 	global_position = hang_pos
 	velocity = Vector3.ZERO
 	facing = -(ledge.normal as Vector3)
 	_update_facing(Vector3.ZERO, 1.0)
+	if align_hands_to_ledge:
+		hang_pos = _aligned_hang_position(hang_pos)
+	if ledge.has("min_y"):
+		hang_pos.y = maxf(hang_pos.y, float(ledge.min_y))
+	global_position = hang_pos
 	_shimmy_dir = 0.0
 	_hang_time = 0.0
 	_hang_hold = 0.0
@@ -686,11 +713,9 @@ func _process_hang(delta: float) -> void:
 		if is_inf(y):
 			return
 		new_point.y = y
+	global_position += new_point - _ledge_top  # keeps the hands-on-ledge alignment
 	_ledge_top = new_point
 	_ledge["point"] = new_point
-	var hang_pos := new_point + n * (body_radius + hang_wall_gap)
-	hang_pos.y = new_point.y - hang_offset
-	global_position = hang_pos
 	var right := NTUtil.flat(facing).normalized().cross(Vector3.UP)
 	_shimmy_dir = signf(step.dot(right))
 	_update_ik_targets()
@@ -712,52 +737,153 @@ func _climb_ledge() -> void:
 		return
 	_set_state(State.CLIMB)
 	_update_anim_states(0.0)  # switch to the Climbing animation right away
+	_play_ledge_override("climb_animation")
 	_jump_buffer = 0.0
+	velocity = Vector3.ZERO
+	_climb = _plan_climb()
+
+
+## Motion warping plan of the climb. Everything is measured from the skeleton:
+## - start: the hands of the climbing pose stay where the hanging hands were;
+## - end: the hips end exactly at standing height (idle pose) on the top.
+## The difference between what the animation does and what this ledge needs is
+## spread over the climb, following the animation's own movement when it has
+## root motion, or a rise-then-forward curve when it doesn't.
+func _plan_climb() -> Dictionary:
+	var n := _ledge_normal
+	var info := _ledge_anim("climb")
+	var anim: Animation = info.anim
 	var dur := climb_time
 	var override_time := float(_ledge_climbable.get("climb_time_override")) if _ledge_climbable else 0.0
 	if override_time > 0.0:
 		dur = override_time
-	elif match_climb_animation:
-		var anim_len := _climb_animation_length()
-		if anim_len > 0.0:
-			dur = anim_len
-	_play_ledge_override("climb_animation")
-	var up_pos := global_position
-	up_pos.y = _ledge_top.y + 0.05
-	var final_pos: Vector3 = _ledge.get("climb_point", _ledge_top + facing * (body_radius + 0.1))
-	final_pos.y = _ledge_top.y + 0.05
-	var tw := create_tween()
-	tw.tween_property(self, "global_position", up_pos, dur * 0.6).set_trans(Tween.TRANS_SINE)
-	tw.tween_callback(_stop_hand_ik)  # hands let go once the body is up
-	tw.tween_property(self, "global_position", final_pos, dur * 0.4).set_trans(Tween.TRANS_SINE)
-	tw.tween_callback(_finish_climb)
+	elif match_climb_animation and anim:
+		dur = anim.length / maxf(float(info.speed), 0.05)
+	var o_start := global_position
+	var o_end: Vector3 = _ledge.get("climb_point", _ledge_top - n * (body_radius + 0.1))
+	o_end.y = _ledge_top.y + 0.01
+	var c := {
+		"t": 0.0, "dur": maxf(dur, 0.05), "o_start": o_start, "o_end": o_end,
+		"anim": anim, "anim_name": info.name, "blend": float(info.blend),
+		"skel": null, "hips": -1, "h0": Vector3.ZERO, "disp": Vector3.ZERO,
+		"w0": Vector3.ZERO, "w1": o_end - o_start, "released": false,
+	}
+	var skel := find_skeleton()
+	if skel == null:
+		return c
+	var hips := _hips_bone(skel)
+	if hips < 0:
+		return c
+	var hang: Animation = _ledge_anim("hang").anim
+	var pose: Animation = anim if anim else hang  # pose shown while climbing
+	var h0 := _anim_point(skel, pose, hips, 0.0, o_start)
+	var h1 := _anim_point(skel, pose, hips, pose.length if pose else 0.0, o_start)
+	# Hips of the idle pose standing on the top = where the climb must end.
+	var idle_hips := _anim_point(skel, _ledge_anim("idle").anim, hips, 0.0, o_end)
+	c.skel = skel
+	c.hips = hips
+	c.h0 = h0
+	c.disp = h1 - h0
+	c.w1 = idle_hips - h1
+	# Start: keep the hands where they were while hanging.
+	var hb := _hand_bones(skel)
+	if anim and hb.size() == 2:
+		var climb_mid := (_anim_point(skel, anim, hb[0], 0.0, o_start) + _anim_point(skel, anim, hb[1], 0.0, o_start)) * 0.5
+		var hang_mid := _hand_target_point()
+		if hang:
+			hang_mid = (_anim_point(skel, hang, hb[0], 0.0, o_start) + _anim_point(skel, hang, hb[1], 0.0, o_start)) * 0.5
+		var d := hang_mid - climb_mid
+		var w0 := Vector3.UP * d.y + n * d.dot(n)
+		if w0.length() < 1.0:
+			c.w0 = w0
+	return c
+
+
+func _process_climb(delta: float) -> void:
+	if _climb.is_empty():
+		_climb = _plan_climb()
+	var c := _climb
+	c.t = float(c.t) + delta
+	var u := clampf(float(c.t) / float(c.dur), 0.0, 1.0)
+	var o_start: Vector3 = c.o_start
+	var o_end: Vector3 = c.o_end
+	var fwd := -_ledge_normal
+	# Default progress curves (animation without root motion): rise, then forward.
+	var rise := clampf(climb_rise_portion, 0.2, 0.95)
+	var py := smoothstep(0.0, rise, u)
+	var pf := smoothstep(rise * 0.5, 1.0, u)
+	var anim: Animation = c.anim
+	var skel := c.skel as Skeleton3D
+	if anim and skel and int(c.hips) >= 0 and u < 1.0:
+		# Where the animation really is (falls back to the normalized time).
+		var at := u * anim.length
+		if animation_player and animation_player.current_animation == String(c.anim_name):
+			at = animation_player.current_animation_position
+		var h := _anim_point(skel, anim, int(c.hips), at, o_start) - (c.h0 as Vector3)
+		var disp: Vector3 = c.disp
+		# With root motion, follow the animation's own rise / forward movement.
+		if disp.y > 0.25:
+			py = clampf(h.y / disp.y, -0.25, 1.25)
+		var df := disp.dot(fwd)
+		if df > 0.15:
+			pf = clampf(h.dot(fwd) / df, -0.25, 1.25)
+	if u >= 1.0:
+		py = 1.0
+		pf = 1.0
+	# Visual correction (motion warping) on top of the animation.
+	var w0: Vector3 = c.w0
+	var dw: Vector3 = (c.w1 as Vector3) - w0
+	var blend_in := 1.0 if float(c.blend) <= 0.001 else clampf(float(c.t) / float(c.blend), 0.0, 1.0)
+	var w := w0 * blend_in + Vector3(dw.x * pf, dw.y * py, dw.z * pf)
+	# The body (and the camera) follow the same path; the visual is compensated.
+	var o := Vector3(
+		lerpf(o_start.x, o_end.x, clampf(pf, 0.0, 1.0)),
+		lerpf(o_start.y, o_end.y, clampf(py, 0.0, 1.0)),
+		lerpf(o_start.z, o_end.z, clampf(pf, 0.0, 1.0)))
+	global_position = o
+	_set_visual_offset(global_basis.inverse() * (o_start + w - o))
+	if not bool(c.released) and u >= 0.6:
+		c.released = true
+		_stop_hand_ik()  # hands let go once the body is up
+	if u >= 1.0:
+		_finish_climb()
 
 
 ## Length of the climbing animation (climbable override or "Climbing" state).
 func _climb_animation_length() -> float:
-	if animation_player == null:
+	var info := _ledge_anim("climb")
+	if info.anim == null:
 		return 0.0
-	var anim_name: StringName = &""
-	var spd := 1.0
-	if _ledge_climbable and StringName(str(_ledge_climbable.get("climb_animation"))) != &"":
-		anim_name = StringName(str(_ledge_climbable.get("climb_animation")))
-	else:
-		for st in animation_states:
-			if st and st.enabled and st.condition == "climb" and st.animation != &"":
-				anim_name = st.animation
-				spd = maxf(st.speed, 0.05)
-				break
-	if anim_name == &"" or not animation_player.has_animation(anim_name):
-		return 0.0
-	return animation_player.get_animation(anim_name).length / spd
+	return (info.anim as Animation).length / maxf(float(info.speed), 0.05)
 
 
 func _finish_climb() -> void:
-	if state == State.CLIMB:
-		_set_state(State.IDLE)
-		_stop_hand_ik()
-		_end_ledge()
-		climbed_up.emit()
+	if state != State.CLIMB:
+		return
+	var c := _climb
+	var end_offset := Vector3.ZERO
+	if not c.is_empty():
+		global_position = c.o_end
+		# Visual offset that keeps the hips exactly where they are now; it fades
+		# to zero while the idle animation blends in (no pop at the end).
+		end_offset = global_basis.inverse() * ((c.o_start as Vector3) + (c.w1 as Vector3) - (c.o_end as Vector3))
+	velocity = Vector3.ZERO
+	_was_on_floor = true
+	_stop_hand_ik()
+	_end_ledge()
+	current_anim_state = null
+	_set_state(State.IDLE)
+	_update_anim_states(0.0)
+	var settle := 0.15
+	if current_anim_state:
+		settle = current_anim_state.blend_time
+	_set_visual_offset(end_offset)
+	if settle > 0.001 and end_offset.length() > 0.001:
+		_settle_tween = create_tween()
+		_settle_tween.tween_method(_set_visual_offset, end_offset, Vector3.ZERO, settle)
+	else:
+		_set_visual_offset(Vector3.ZERO)
+	climbed_up.emit()
 
 
 func _drop_from_ledge() -> void:
@@ -771,6 +897,9 @@ func _drop_from_ledge() -> void:
 
 func _end_ledge() -> void:
 	_regrab_block = regrab_cooldown
+	_climb = {}
+	_kill_settle()
+	_set_visual_offset(Vector3.ZERO)
 	_ledge = {}
 	_ledge_climbable = null
 	_shimmy_dir = 0.0
@@ -806,6 +935,191 @@ func _play_ledge_override(key: String) -> void:
 	if anim_name != &"" and animation_player.has_animation(anim_name):
 		_anim_override = true
 		animation_player.play(anim_name, 0.15)
+
+
+# --- Skeleton measuring (ledge alignment / climb warping) ---------------------
+# Poses are computed straight from the animation data (forward kinematics), so
+# the result doesn't depend on what the AnimationPlayer is showing right now.
+
+## Animation used for a ledge situation: "hang", "climb" or "idle".
+## Returns {name, anim (Animation or null), speed, blend}.
+func _ledge_anim(cond: String) -> Dictionary:
+	var out := {"name": &"", "anim": null, "speed": 1.0, "blend": 0.15}
+	if animation_player == null:
+		return out
+	var key := {"hang": "hang_animation", "climb": "climb_animation"}.get(cond, "") as String
+	var anim_name: StringName = &""
+	if key != "" and _ledge_climbable:
+		anim_name = StringName(str(_ledge_climbable.get(key)))
+	if anim_name == &"" or not animation_player.has_animation(anim_name):
+		anim_name = &""
+		for st in animation_states:
+			if st and st.enabled and st.condition == cond and st.animation != &"" and animation_player.has_animation(st.animation):
+				anim_name = st.animation
+				out.speed = st.speed
+				out.blend = st.blend_time
+				break
+	if anim_name == &"":
+		var sk := cond.to_upper()
+		if state_animations.has(sk) and animation_player.has_animation(state_animations[sk]):
+			anim_name = StringName(str(state_animations[sk]))
+	if anim_name == &"":
+		anim_name = CSAnimState.guess_animation(cond, animation_player.get_animation_list())
+	if anim_name != &"" and animation_player.has_animation(anim_name):
+		out.name = anim_name
+		out.anim = animation_player.get_animation(anim_name)
+	return out
+
+
+## Where the hands go on the ledge (middle point between both hands).
+func _hand_target_point() -> Vector3:
+	return _ledge_top + _ledge_normal * hand_offset_out + Vector3.UP * hand_offset_up
+
+
+## Hanging position where the hands of the hanging pose are on the ledge.
+func _aligned_hang_position(provisional: Vector3) -> Vector3:
+	var skel := find_skeleton()
+	if skel == null:
+		return provisional
+	var hb := _hand_bones(skel)
+	var hang: Animation = _ledge_anim("hang").anim
+	if hb.size() != 2 or hang == null:
+		return provisional
+	var mid := (_anim_point(skel, hang, hb[0], 0.0, provisional) + _anim_point(skel, hang, hb[1], 0.0, provisional)) * 0.5
+	var d := _hand_target_point() - mid
+	var n := _ledge_normal
+	var corr := Vector3.UP * d.y + n * d.dot(n)  # only up/down and toward/away from the wall
+	if corr.length() > 2.5:
+		push_warning("CharacterSystem '%s': the hands of the hanging animation are too far from the ledge (%.2f m); using hang_offset. Check the hand sockets/bones." % [name, corr.length()])
+		return provisional
+	return provisional + corr
+
+
+static func _norm_bone_name(bone: String) -> String:
+	var s := _bone_re.sub(bone.to_lower(), "")
+	var out := ""
+	for ch in s:
+		if (ch >= "a" and ch <= "z") or (ch >= "0" and ch <= "9"):
+			out += ch
+	return out
+
+
+func _find_bone_norm(skel: Skeleton3D, key: String) -> int:
+	for i in skel.get_bone_count():
+		if _norm_bone_name(skel.get_bone_name(i)) == key:
+			return i
+	return -1
+
+
+## Hips / pelvis bone (the root of the body).
+func _hips_bone(skel: Skeleton3D) -> int:
+	for key in ["hips", "pelvis"]:
+		var b := _find_bone_norm(skel, key)
+		if b >= 0:
+			return b
+	for i in skel.get_bone_count():
+		if skel.get_bone_parent(i) == -1:
+			return i
+	return -1
+
+
+## [left, right] hand bones: from the hand sockets, or by name. [] if not found.
+func _hand_bones(skel: Skeleton3D) -> Array:
+	var out: Array = []
+	for h in _hand_sockets():
+		var b := skel.find_bone(str(h.get("bone_name")))
+		if b >= 0:
+			out.append(b)
+	if out.size() == 2:
+		return out
+	out.clear()
+	for key in ["lefthand", "righthand"]:
+		var b := _find_bone_norm(skel, key)
+		if b < 0:
+			return []
+		out.append(b)
+	return out
+
+
+## {normalized bone name: {"p": track, "r": track, "s": track}} of an animation.
+func _anim_tracks(anim: Animation) -> Dictionary:
+	var id := anim.get_instance_id()
+	if _track_cache.has(id):
+		return _track_cache[id]
+	var map := {}
+	for i in anim.get_track_count():
+		var key := ""
+		match anim.track_get_type(i):
+			Animation.TYPE_POSITION_3D:
+				key = "p"
+			Animation.TYPE_ROTATION_3D:
+				key = "r"
+			Animation.TYPE_SCALE_3D:
+				key = "s"
+		if key == "" or anim.track_get_key_count(i) == 0:
+			continue
+		var bone := anim.track_get_path(i).get_concatenated_subnames()
+		if bone == "":
+			continue
+		var nb := _norm_bone_name(bone)
+		if not map.has(nb):
+			map[nb] = {}
+		(map[nb] as Dictionary)[key] = i
+	_track_cache[id] = map
+	return map
+
+
+## Skeleton-space transform of `bone` in `anim` at `time` (rest pose where the
+## animation has no track; the rest pose if anim is null).
+func _anim_bone_global(skel: Skeleton3D, anim: Animation, bone: int, time: float) -> Transform3D:
+	var chain: Array[int] = []
+	var b := bone
+	while b >= 0:
+		chain.push_front(b)
+		b = skel.get_bone_parent(b)
+	var tracks: Dictionary = _anim_tracks(anim) if anim else {}
+	# A bone used as the AnimationPlayer's root motion track doesn't move on screen.
+	var rm_bone := ""
+	if animation_player and not animation_player.root_motion_track.is_empty():
+		rm_bone = _norm_bone_name(animation_player.root_motion_track.get_concatenated_subnames())
+	var xf := Transform3D.IDENTITY
+	for i in chain:
+		var rest := skel.get_bone_rest(i)
+		var pos := rest.origin
+		var rot := rest.basis.get_rotation_quaternion()
+		var scl := rest.basis.get_scale()
+		var nb := _norm_bone_name(skel.get_bone_name(i))
+		var t: Dictionary = tracks.get(nb, {})
+		if t.has("p") and nb != rm_bone:
+			pos = anim.position_track_interpolate(int(t.p), time)
+		if t.has("r"):
+			rot = anim.rotation_track_interpolate(int(t.r), time)
+		if t.has("s"):
+			scl = anim.scale_track_interpolate(int(t.s), time)
+		xf = xf * Transform3D(Basis(rot) * Basis.from_scale(scl), pos)
+	return xf
+
+
+## World position of `bone` in `anim` at `time`, with the character at `origin`
+## (current facing, no climb offset on the visual).
+func _anim_point(skel: Skeleton3D, anim: Animation, bone: int, time: float, origin: Vector3) -> Vector3:
+	var model := _anim_bone_global(skel, anim, bone, time).origin
+	var rel := global_transform.affine_inverse() * skel.global_transform
+	rel.origin -= _visual_offset
+	return Transform3D(global_basis, origin) * (rel * model)
+
+
+## Moves the visual (model) relative to the body: used for the climb warping.
+func _set_visual_offset(off: Vector3) -> void:
+	_visual_offset = off
+	if visual_root and visual_root != self:
+		visual_root.position = _visual_base_pos + off
+
+
+func _kill_settle() -> void:
+	if _settle_tween and _settle_tween.is_valid():
+		_settle_tween.kill()
+	_settle_tween = null
 
 
 # --- Hand IK -------------------------------------------------------------------
@@ -866,7 +1180,7 @@ func _update_ik_targets() -> void:
 		return
 	var n := _ledge_normal
 	var right := NTUtil.flat(facing).normalized().cross(Vector3.UP).normalized()
-	var base := _ledge_top + n * hand_offset_out + Vector3.UP * hand_offset_up
+	var base := _hand_target_point()
 	(_ik_targets[0] as Node3D).global_position = base - right * hand_spacing * 0.5
 	(_ik_targets[1] as Node3D).global_position = base + right * hand_spacing * 0.5
 	if n.length() > 0.01:

@@ -56,9 +56,11 @@ A socket-based ledge system with smart detection, hand placement and climbing.
    - a climb time;
    - a ledge drop (lip) and the top inset.
 3. **Detection:** when the character jumps into a CSClimbable, the system checks the hand sockets. The edge must be **within reach of the hands** (+ *Reach above the hands*), close to the wall and in front of the character. *Detect ledges on* chooses between **Climbable zones + any wall**, **Only Climbable zones** and **Any wall (raycast)**.
-4. **Grab:** the body snaps under the edge, faces the wall, and **both hands are placed on the edge with IK** (SkeletonIK3D, one per arm, root = *Arm bones in IK chain* above the hand). Spacing and offsets are configurable.
+4. **Grab (hands measured on the skeleton):** the character faces the wall and the body is placed so that **the hands of the hanging animation are exactly on the edge**. The hand bones are measured straight from the animation data (forward kinematics), so it works with any model size and any hanging animation. Then **both hands are locked on the edge with IK** (SkeletonIK3D, one per arm, root = *Arm bones in IK chain* above the hand). Spacing and offsets (*Hand offset up / out*) are configurable. *Feet-to-ledge (fallback)* is only used when the hands can't be measured (no skeleton, no hand bones or no hanging animation).
 5. **While hanging** the character **stays on the ledge even with no keys pressed**:
-   - **W** (`nt_move_forward`) **climbs up**: the Climbing animation plays, the body is pulled up and the hands let go at 60%. The duration follows the climbing animation (*Climb duration = climb animation*);
+   - **W** (`nt_move_forward`) **climbs up** with **motion warping**: the Climbing animation plays and the system corrects, little by little, the difference between what the animation does and what this ledge needs. At the start the hands stay where they were; at the end the **hips are exactly at standing height on the top** (measured from the idle animation), so the feet touch the surface; the hands let go at 60%. The duration follows the climbing animation (*Climb duration = climb animation*);
+   - works **with or without root motion**: with root motion the warping follows the animation's own rise and forward movement (most natural result); without it the body rises first and then moves onto the top (*Rise part of the climb*);
+   - at the end the idle animation blends in while the model settles smoothly (no pop); the camera follows the body during the whole climb;
    - **S** (`nt_move_back`) **drops** from the ledge;
    - **A / D** shimmy along the edge (limited to the box ends);
    - if W/S was already held while jumping, release it and press it again;
@@ -110,7 +112,8 @@ Each slot has a number (`#0`, `#1`...) that is used **in game** by the graph nod
   - saves to `<name>_animations.res`.
 - **Root motion:** Mixamo animations without *In Place* (e.g. climbs) move the hips. Because the CharacterSystem also moves the body, the character floats or slides. To fix it:
   - on an imported animation: select its state → **Root Motion → Remove Horizontal (XZ)** for walk/run/push, or **Remove All (XYZ)** for climb/vault/hang. The animation file is saved;
-  - when importing: *Root motion* = **Auto** removes all axes from climb/vault/hang animations and the horizontal axes from the others.
+  - when importing: *Root motion* = **Auto** removes all axes from climb/vault/hang animations and the horizontal axes from the others;
+  - climbing animations can also **keep** their root motion: the ledge system warps it to the real ledge height (see *Ledge Grab & Climb*).
 - **🔧 Fix Animation Tracks:** if you see `couldn't resolve track` warnings (for example after swapping or renaming the model), this rebinds every animation to the current skeleton and removes tracks of bones the skeleton doesn't have. It also runs automatically when you swap the model or click *Reconnect to Skeleton*.
 - **Sockets:** attach objects to bones.
   1. Click **+ New Socket**.
