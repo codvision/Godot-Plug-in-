@@ -20,7 +20,10 @@ extends RefCounted
 ##   bool (red), byte (dark green), int (cyan), float (light green),
 ##   name (lilac), string (magenta), text (pink), vector3 (yellow),
 ##   rotator (purple), transform (orange), object (light blue), array, any (gray), exec (white).
-## Extra field types: enum, action, anim, animstate, socket, var, text, resource:<Class>.
+## Extra field types: enum, action, anim, animstate, socket, var, text, resource:<Class>,
+## args (parameter list editor of Custom Event), customevent (event picker of Call Custom Event).
+## Dynamic pins: "custom_event" outputs and "call_event" inputs come from params["_args"]
+## = [[name, type], ...] (see left_pins/right_pins).
 ##
 ## NOTE: keys (node types, pin keys) are stored in saved graphs and must not change.
 
@@ -120,7 +123,21 @@ const NODES := {
 	"on_custom": {"title": "Custom Event", "cat": "Events", "kind": "event",
 		"out": [THEN, ["valor", "Value", "any"]],
 		"fields": [["nome", "Event Name", "string", "my_event"]]},
-	"emit_event": {"title": "Call Custom Event", "cat": "Events", "kind": "exec",
+	"custom_event": {"title": "Custom Event", "cat": "Events", "kind": "event", "out": [THEN],
+		"fields": [["nome", "Event Name", "string", "my_event"], ["_args", "Parameters", "args", []]]},
+	"call_event": {"title": "Call Custom Event", "cat": "Events", "kind": "exec", "out": [THEN],
+		"in": [["alvo", "Target (empty = this graph)", "object", null]],
+		"fields": [["evento", "Event", "customevent", ""], ["global", "Call on all graphs", "bool", false], ["_args", "", "hidden", []]]},
+	"set_timer": {"title": "Set Timer by Event", "cat": "Events", "kind": "exec",
+		"in": [["evento", "Custom Event Name", "string", "my_event"], ["tempo", "Time (s)", "float", 1.0], ["loop", "Looping", "bool", false]],
+		"out": [THEN]},
+	"clear_timer": {"title": "Clear Timer", "cat": "Events", "kind": "exec",
+		"in": [["evento", "Custom Event Name", "string", "my_event"]], "out": [THEN]},
+	"on_body_entered": {"title": "On Body Entered (Overlap)", "cat": "Events", "kind": "event",
+		"out": [THEN, ["other", "Other Body", "object"]]},
+	"on_body_exited": {"title": "On Body Exited (Overlap)", "cat": "Events", "kind": "event",
+		"out": [THEN, ["other", "Other Body", "object"]]},
+	"emit_event": {"title": "Send Event (by name)", "cat": "Events", "kind": "exec",
 		"in": [["nome", "Event Name", "string", "my_event"], ["valor", "Value (optional)", "any", ""],
 			["global", "To All Graphs", "bool", false]], "out": [THEN]},
 
@@ -161,6 +178,9 @@ const NODES := {
 	"switch_state": {"title": "Switch on Character State", "cat": "Flow Control", "kind": "exec",
 		"out": [["IDLE", "Idle", "exec"], ["WALK", "Walk", "exec"], ["RUN", "Run", "exec"], ["CROUCH", "Crouch", "exec"],
 			["AIR", "In Air", "exec"], ["HANG", "Hang", "exec"], ["CLIMB", "Climb", "exec"], ["DEAD", "Dead", "exec"]]},
+	"is_valid_branch": {"title": "Is Valid (Branch)", "cat": "Flow Control", "kind": "exec",
+		"in": [["alvo", "Object", "object", null]],
+		"out": [["valid", "Is Valid", "exec"], ["invalid", "Is Not Valid", "exec"]]},
 	"random": {"title": "Random Branch", "cat": "Flow Control", "kind": "exec",
 		"in": [["chance_a", "Chance of A (%)", "float", 50.0]],
 		"out": [["a", "A", "exec"], ["b", "B", "exec"]]},
@@ -215,6 +235,17 @@ const NODES := {
 		"in": [["min", "Min", "float", 0.0], ["max", "Max", "float", 1.0]], "out": [["r", "", "float"]]},
 	"random_int": {"title": "Random Integer in Range", "cat": "Math", "kind": "pure",
 		"in": [["min", "Min", "int", 0], ["max", "Max", "int", 10]], "out": [["r", "", "int"]]},
+	"sin": {"title": "Sin (degrees)", "cat": "Math", "kind": "pure", "in": [["a", "Degrees", "float", 0.0]], "out": [["r", "", "float"]]},
+	"cos": {"title": "Cos (degrees)", "cat": "Math", "kind": "pure", "in": [["a", "Degrees", "float", 0.0]], "out": [["r", "", "float"]]},
+	"pow": {"title": "Power", "cat": "Math", "kind": "pure",
+		"in": [["a", "Base", "float", 2.0], ["b", "Exponent", "float", 2.0]], "out": [["r", "", "float"]]},
+	"sqrt": {"title": "Square Root", "cat": "Math", "kind": "pure", "in": [["a", "Value", "float", 4.0]], "out": [["r", "", "float"]]},
+	"floor": {"title": "Floor", "cat": "Math", "kind": "pure", "in": [["a", "Value", "float", 0.0]], "out": [["r", "", "int"]]},
+	"ceil": {"title": "Ceil", "cat": "Math", "kind": "pure", "in": [["a", "Value", "float", 0.0]], "out": [["r", "", "int"]]},
+	"sign": {"title": "Sign", "cat": "Math", "kind": "pure", "in": [["a", "Value", "float", 0.0]], "out": [["r", "", "float"]]},
+	"map_range": {"title": "Map Range Clamped", "cat": "Math", "kind": "pure",
+		"in": [["valor", "Value", "float", 0.5], ["in_min", "In Range A", "float", 0.0], ["in_max", "In Range B", "float", 1.0],
+			["out_min", "Out Range A", "float", 0.0], ["out_max", "Out Range B", "float", 100.0]], "out": [["r", "", "float"]]},
 	"to_float": {"title": "To Float", "cat": "Math", "kind": "pure",
 		"in": [["valor", "Value", "any", 0]], "out": [["r", "", "float"]]},
 	"to_int": {"title": "To Integer", "cat": "Math", "kind": "pure",
@@ -233,6 +264,10 @@ const NODES := {
 		"in": [["a", "A", "float", 0.0], ["b", "B", "float", 0.0]], "out": [["r", "", "bool"]]},
 	"lte": {"title": "<= Less or Equal", "cat": "Logic", "kind": "pure",
 		"in": [["a", "A", "float", 0.0], ["b", "B", "float", 0.0]], "out": [["r", "", "bool"]]},
+	"in_range": {"title": "In Range", "cat": "Logic", "kind": "pure",
+		"in": [["valor", "Value", "float", 0.0], ["min", "Min", "float", 0.0], ["max", "Max", "float", 1.0]], "out": [["r", "", "bool"]]},
+	"nearly_equal": {"title": "Nearly Equal", "cat": "Logic", "kind": "pure",
+		"in": [["a", "A", "float", 0.0], ["b", "B", "float", 0.0], ["tol", "Tolerance", "float", 0.0001]], "out": [["r", "", "bool"]]},
 	"and": {"title": "AND", "cat": "Logic", "kind": "pure",
 		"in": [["a", "A", "bool", false], ["b", "B", "bool", false]], "out": [["r", "", "bool"]]},
 	"or": {"title": "OR", "cat": "Logic", "kind": "pure",
@@ -263,6 +298,10 @@ const NODES := {
 		"in": [["a", "A", "vector3", Vector3.ZERO], ["b", "B", "vector3", Vector3.ZERO]], "out": [["r", "", "float"]]},
 	"vec_normalize": {"title": "Normalize", "cat": "Vectors", "kind": "pure",
 		"in": [["v", "Vector", "vector3", Vector3.FORWARD]], "out": [["r", "", "vector3"]]},
+	"vec_lerp": {"title": "Vector Lerp", "cat": "Vectors", "kind": "pure",
+		"in": [["a", "A", "vector3", Vector3.ZERO], ["b", "B", "vector3", Vector3.ONE], ["t", "Alpha", "float", 0.5]], "out": [["r", "", "vector3"]]},
+	"vec_dot": {"title": "Dot Product", "cat": "Vectors", "kind": "pure",
+		"in": [["a", "A", "vector3", Vector3.FORWARD], ["b", "B", "vector3", Vector3.FORWARD]], "out": [["r", "", "float"]]},
 	"make_rot": {"title": "Make Rotator", "cat": "Vectors", "kind": "pure",
 		"in": [["pitch", "Pitch (X)", "float", 0.0], ["yaw", "Yaw (Y)", "float", 0.0], ["roll", "Roll (Z)", "float", 0.0]],
 		"out": [["r", "", "rotator"]]},
@@ -300,6 +339,10 @@ const NODES := {
 	# ============================== TEXT ==============================
 	"append": {"title": "Append", "cat": "Text", "kind": "pure",
 		"in": [["a", "A", "string", ""], ["b", "B", "string", ""]], "out": [["r", "", "string"]]},
+	"str_contains": {"title": "String Contains", "cat": "Text", "kind": "pure",
+		"in": [["a", "Text", "string", ""], ["b", "Substring", "string", ""]], "out": [["r", "", "bool"]]},
+	"str_length": {"title": "String Length", "cat": "Text", "kind": "pure",
+		"in": [["a", "Text", "string", ""]], "out": [["r", "", "int"]]},
 	"to_string": {"title": "To String", "cat": "Text", "kind": "pure",
 		"in": [["valor", "Value", "any", ""]], "out": [["r", "", "string"]]},
 	"to_name": {"title": "To Name", "cat": "Text", "kind": "pure",
@@ -322,6 +365,10 @@ const NODES := {
 	"is_crouching": {"title": "Is Crouching", "cat": "Character", "kind": "pure", "out": [["r", "", "bool"]]},
 	"is_hidden": {"title": "Is Hidden", "cat": "Character", "kind": "pure", "out": [["r", "", "bool"]]},
 	"get_state": {"title": "Get Character State", "cat": "Character", "kind": "pure", "out": [["r", "State", "string"]]},
+	"get_player": {"title": "Get Player Character", "cat": "Character", "kind": "pure", "out": [["r", "Player", "object"]]},
+	"get_input_axis": {"title": "Get Input Axis", "cat": "Character", "kind": "pure",
+		"fields": [["negativo", "Negative Action", "action", "nt_move_left"], ["positivo", "Positive Action", "action", "nt_move_right"]],
+		"out": [["r", "Axis Value (-1..1)", "float"]]},
 	"is_action_pressed": {"title": "Is Input Action Pressed", "cat": "Character", "kind": "pure",
 		"fields": [["acao", "Action", "action", "nt_run"]], "out": [["r", "", "bool"]]},
 
@@ -454,6 +501,14 @@ const NODES := {
 		"in": [["caminho", "Path", "string", ""]], "out": [["r", "Node", "object"]]},
 	"is_valid": {"title": "Is Valid", "cat": "Advanced", "kind": "pure",
 		"in": [["alvo", "Object", "object", null]], "out": [["r", "", "bool"]]},
+	"get_var_on": {"title": "Get Variable (Other Graph)", "cat": "Advanced", "kind": "pure",
+		"in": [["alvo", "Target", "object", null], ["nome", "Variable", "string", ""]], "out": [["r", "Value", "any"]]},
+	"set_var_on": {"title": "Set Variable (Other Graph)", "cat": "Advanced", "kind": "exec",
+		"in": [["alvo", "Target", "object", null], ["nome", "Variable", "string", ""], ["valor", "Value", "any", ""]], "out": [THEN]},
+	"destroy_node": {"title": "Destroy Node", "cat": "Advanced", "kind": "exec",
+		"in": [["alvo", "Target", "object", null]], "out": [THEN]},
+	"get_distance_to": {"title": "Get Distance To", "cat": "Advanced", "kind": "pure",
+		"in": [["a", "A (empty = self)", "object", null], ["b", "B", "object", null]], "out": [["r", "Distance", "float"]]},
 	"get_property": {"title": "Get Property", "cat": "Advanced", "kind": "pure",
 		"in": [["alvo", "Target (empty = character)", "any", ""], ["propriedade", "Property", "string", "position"]],
 		"out": [["r", "Value", "any"]]},
@@ -467,6 +522,8 @@ const NODES := {
 		"in": [["alvo", "Target", "any", "Visual"], ["visivel", "Visible", "bool", true]], "out": [THEN]},
 
 	# ============================== ORGANIZATION ==============================
+	"reroute": {"title": "Reroute", "cat": "Organization", "kind": "pure",
+		"in": [["v", "", "any", null]], "out": [["r", "", "any"]]},
 	"note": {"title": "Comment", "cat": "Organization", "kind": "note",
 		"fields": [["texto", "", "text", "Write a comment here..."]]},
 }
@@ -489,7 +546,22 @@ const DESCRIPTIONS := {
 	"on_death": "When the character dies.",
 	"on_respawn": "When the character respawns.",
 	"on_custom": "Runs when a Custom Event with this name is called (may carry a value).",
-	"emit_event": "Calls a Custom Event (with optional value) on this graph or on all graphs.",
+	"emit_event": "Sends an event by name (with one optional value). Prefer Call Custom Event, which has typed parameters.",
+	"custom_event": "An event you name yourself, with typed parameters (+ Add Parameter). Call it with Call Custom Event, Set Timer by Event, or from code: runner.send_event(name, null, {param: value}).",
+	"call_event": "Calls a Custom Event of this graph (pick it in the list), of another object (Target) or of all graphs, passing its parameters.",
+	"set_timer": "Calls a Custom Event after Time seconds (optionally looping).",
+	"clear_timer": "Stops a timer started with Set Timer by Event.",
+	"on_body_entered": "When a body enters this object (graph on an Area3D / RigidBody3D / CSClimbable...). Provides the other body.",
+	"on_body_exited": "When a body leaves this object. Provides the other body.",
+	"is_valid_branch": "Continues through Is Valid if the object exists, otherwise Is Not Valid.",
+	"map_range": "Converts a value from one range to another (clamped). E.g. speed 0..4 -> 0..1.",
+	"in_range": "True if Min <= Value <= Max.",
+	"get_player": "Reference to the player CharacterSystem in the level.",
+	"get_input_axis": "Axis value from two input actions: -1 (negative) .. +1 (positive).",
+	"get_var_on": "Reads a variable from the Behavior Graph of another object.",
+	"set_var_on": "Changes a variable in the Behavior Graph of another object.",
+	"destroy_node": "Removes a node from the game (queue_free).",
+	"reroute": "Passes a value through: use it to organize long wires.",
 	"if": "If/Else: takes a Boolean and continues through True or False.",
 	"sequence": "Runs Then 0, Then 1, Then 2, Then 3 in order, in the same frame.",
 	"wait": "Pauses the flow for some seconds, then continues through Completed.",
@@ -583,30 +655,37 @@ static func has_input(type: String) -> bool:
 	return kind_of(type) == KIND_EXEC
 
 
-## Left side pins in port order: white input(s) + data inputs.
-static func left_pins(type: String) -> Array:
+## Left side pins in port order: white input(s) + data inputs (+ dynamic args).
+static func left_pins(type: String, params: Dictionary = {}) -> Array:
 	var out: Array = []
 	if has_input(type):
 		out.append_array(get_def(type).get("exec_in", [["exec", "", "exec", null]]))
 	out.append_array(get_def(type).get("in", []))
+	if type == "call_event":
+		for a in params.get("_args", []):
+			out.append(["arg_" + str(a[0]), str(a[0]), str(a[1]), default_for_type(str(a[1]))])
 	return out
 
 
-## Right side pins in port order.
-static func right_pins(type: String) -> Array:
-	return get_def(type).get("out", [])
+## Right side pins in port order (+ dynamic args).
+static func right_pins(type: String, params: Dictionary = {}) -> Array:
+	var out: Array = get_def(type).get("out", []).duplicate()
+	if type == "custom_event":
+		for a in params.get("_args", []):
+			out.append([str(a[0]), str(a[0]), str(a[1])])
+	return out
 
 
-static func left_index(type: String, pin_name: String) -> int:
-	var pins := left_pins(type)
+static func left_index(type: String, pin_name: String, params: Dictionary = {}) -> int:
+	var pins := left_pins(type, params)
 	for i in pins.size():
 		if pins[i][0] == pin_name:
 			return i
 	return -1
 
 
-static func right_index(type: String, pin_name: String) -> int:
-	var pins := right_pins(type)
+static func right_index(type: String, pin_name: String, params: Dictionary = {}) -> int:
+	var pins := right_pins(type, params)
 	for i in pins.size():
 		if pins[i][0] == pin_name:
 			return i
@@ -617,10 +696,17 @@ static func default_params(type: String) -> Dictionary:
 	var out := {}
 	var def := get_def(type)
 	for f in def.get("fields", []):
-		out[f[0]] = f[3]
+		out[f[0]] = _copy_default(f[3])
 	for p in def.get("in", []):
-		out[p[0]] = p[3]
+		out[p[0]] = _copy_default(p[3])
 	return out
+
+
+## Constant arrays/dictionaries are read-only: give each node its own copy.
+static func _copy_default(v: Variant) -> Variant:
+	if v is Array or v is Dictionary:
+		return v.duplicate(true)
+	return v
 
 
 static func type_id(t: String) -> int:

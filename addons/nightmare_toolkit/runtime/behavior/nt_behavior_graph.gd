@@ -39,6 +39,13 @@ func get_node_type(id: String) -> String:
 	return ""
 
 
+func get_node_params(id: String) -> Dictionary:
+	for d in nodes:
+		if str(d.get("id", "")) == id:
+			return d.get("params", {})
+	return {}
+
+
 ## Connects by port index (low level).
 func connect_nodes(from_id: String, from_port: int, to_id: String, to_port: int = 0) -> void:
 	connections.append({"from": from_id, "from_port": from_port, "to": to_id, "to_port": to_port})
@@ -46,8 +53,8 @@ func connect_nodes(from_id: String, from_port: int, to_id: String, to_port: int 
 
 ## Connects by pin name, e.g. connect_pins(a, "then", b, "exec") or (cmp, "r", br, "condicao").
 func connect_pins(from_id: String, from_pin: String, to_id: String, to_pin: String = "exec") -> void:
-	var fp := NTBehaviorLibrary.right_index(get_node_type(from_id), from_pin)
-	var tp := NTBehaviorLibrary.left_index(get_node_type(to_id), to_pin)
+	var fp := NTBehaviorLibrary.right_index(get_node_type(from_id), from_pin, get_node_params(from_id))
+	var tp := NTBehaviorLibrary.left_index(get_node_type(to_id), to_pin, get_node_params(to_id))
 	if fp >= 0 and tp >= 0:
 		connect_nodes(from_id, fp, to_id, tp)
 
@@ -77,6 +84,18 @@ static func create_starter() -> NTBehaviorGraph:
 	g.connect_pins(cmp, "r", br, "condicao")
 	g.connect_pins(c, "then", br)
 	g.connect_pins(br, "true", sh)
+
+	# Custom Event with a parameter: take_damage(amount: Float) -> Print String
+	var td := g.add_node("custom_event", Vector2(0, 1250), {"nome": "take_damage", "_args": [["amount", "float"]]})
+	var td_fmt := g.add_node("format_text", Vector2(300, 1330), {"formato": "Ouch! Damage: {0}"})
+	var td_print := g.add_node("print", Vector2(560, 1250))
+	g.connect_pins(td, "amount", td_fmt, "a")
+	g.connect_pins(td_fmt, "r", td_print, "texto")
+	g.connect_pins(td, "then", td_print)
+	# ...called after the camera shake with the fall speed as amount
+	var call_n := g.add_node("call_event", Vector2(1080, 200), {"evento": "take_damage", "_args": [["amount", "float"]]})
+	g.connect_pins(sh, "then", call_n)
+	g.connect_pins(c, "velocidade_queda", call_n, "arg_amount")
 
 	# On Footstep -> Increment steps -> Branch(steps == 50) -> Print "You took {0} steps."
 	var f := g.add_node("on_footstep", Vector2(0, 480))

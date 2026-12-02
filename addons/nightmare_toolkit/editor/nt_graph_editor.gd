@@ -51,6 +51,7 @@ var _add_btn: Button
 var _fit_btn: Button
 var _save_as_btn: Button
 var _vars_list: ItemList
+var _events_list: ItemList
 var _search_popup: PopupPanel
 var _search_edit: LineEdit
 var _search_tree: Tree
@@ -272,6 +273,7 @@ func _open(graph: NTBehaviorGraph) -> void:
 	_loading = false
 	_refresh_visibility()
 	_refresh_vars_list()
+	_refresh_events_list()
 	_after_structure_change()
 	if same:
 		_ge.zoom = keep_zoom
@@ -337,7 +339,7 @@ func _guess_type(v: Variant) -> String:
 ## Pin type, resolving "any" pins of Get/Set to the variable type.
 func _pin_type(d: Dictionary, left: bool, idx: int) -> String:
 	var type: String = d.type
-	var pins := NTBehaviorLibrary.left_pins(type) if left else NTBehaviorLibrary.right_pins(type)
+	var pins := NTBehaviorLibrary.left_pins(type, d.params) if left else NTBehaviorLibrary.right_pins(type, d.params)
 	if idx < 0 or idx >= pins.size():
 		return "any"
 	var t: String = pins[idx][2]
@@ -354,6 +356,11 @@ func _title_for(d: Dictionary) -> String:
 	if d.type in ["get_var", "set_var"]:
 		var v := str(d.params.get("nome", ""))
 		return "%s %s" % [t, v if v != "" else "(choose)"]
+	if d.type == "custom_event":
+		return "Custom Event: %s" % str(d.params.get("nome", ""))
+	if d.type == "call_event":
+		var ev := str(d.params.get("evento", ""))
+		return "Call %s" % (ev if ev != "" else "(choose event)")
 	return t
 
 
@@ -372,11 +379,13 @@ func _make_graph_node(d: Dictionary) -> GraphNode:
 	gn.set_meta(&"base_title", gn.title)
 
 	for f in def.get("fields", []):
-		gn.add_child(_make_field_row(d, f))
+		var field_row := _make_field_row(d, f)
+		if field_row:
+			gn.add_child(field_row)
 	var first_row := gn.get_child_count()
 
-	var left := NTBehaviorLibrary.left_pins(type)
-	var right := NTBehaviorLibrary.right_pins(type)
+	var left := NTBehaviorLibrary.left_pins(type, d.params)
+	var right := NTBehaviorLibrary.right_pins(type, d.params)
 	var widgets := {}
 	for i in maxi(left.size(), right.size()):
 		var row := HBoxContainer.new()
@@ -507,6 +516,10 @@ func _make_field_row(d: Dictionary, spec: Array) -> Control:
 	var key: String = spec[0]
 	var type: String = spec[2]
 	var value: Variant = d.params.get(key, spec[3])
+	if type == "hidden":
+		return null
+	if type == "args":
+		return _make_args_editor(d)
 	if type == "text":
 		var te := TextEdit.new()
 		te.text = str(value) if value != null else ""
@@ -547,6 +560,20 @@ func _make_field_row(d: Dictionary, spec: Array) -> Control:
 			opts.sort()
 			opts.push_front("")
 			w = _make_option(opts, str(value), _on_var_field_selected.bind(d, key, opts))
+		"customevent":
+			var opts: Array = _custom_event_names()
+			opts.push_front("")
+			w = _make_option(opts, str(value), _on_call_event_selected.bind(d, opts))
+			if str(value) != "":
+				var box := HBoxContainer.new()
+				box.add_child(w)
+				var go := Button.new()
+				go.text = "→"
+				go.tooltip_text = "Go to the Custom Event"
+				go.pressed.connect(_focus_custom_event.bind(str(value)))
+				box.add_child(go)
+				w.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				w = box
 		"anim", "animstate", "socket":
 			var opts := _list_for(type)
 			if opts.is_empty():
@@ -675,9 +702,181 @@ func _animation_list() -> Array:
 
 
 func _set_param(d: Dictionary, key: String, value: Variant) -> void:
+	var old_name := str(d.params.get("nome", "")) if d.type == "custom_event" and key == "nome" else ""
 	d.params[key] = value
+	if old_name != "":
+		# renaming a Custom Event renames its Call nodes too
+		for id in _model:
+			var m: Dictionary = _model[id]
+			if m.type == "call_event" and str(m.params.get("evento", "")) == old_name:
+				m.params["evento"] = str(value)
+		_update_titles()
 	_param_dirty = true
 	_save_timer.start()
+
+
+func _update_titles() -> void:
+	for c in _ge.get_children():
+		if c is GraphNode and _model.has(str(c.name)):
+			var t := _title_for(_model[str(c.name)])
+			c.set_meta(&"base_title", t)
+			(c as GraphNode).title = t
+
+
+# --- Custom Events with parameters ---------------------------------------------
+
+func _custom_event_names() -> Array:
+	var out: Array = []
+	for id in _model:
+		var d: Dictionary = _model[id]
+		if d.type == "custom_event":
+			var n := str(d.params.get("nome", ""))
+			if n != "" and not out.has(n):
+				out.append(n)
+	out.sort()
+	return out
+
+
+func _custom_event_node(event_name: String) -> Dictionary:
+	for id in _model:
+		var d: Dictionary = _model[id]
+		if d.type == "custom_event" and str(d.params.get("nome", "")) == event_name:
+			return d
+	return {}
+
+
+## Parameter list editor shown inside a Custom Event node.
+func _make_args_editor(d: Dictionary) -> Control:
+	var box := VBoxContainer.new()
+	var title := Label.new()
+	title.text = "Parameters"
+	title.modulate = Color(1, 1, 1, 0.7)
+	box.add_child(title)
+	var args: Array = d.params.get("_args", [])
+	for i in args.size():
+		var row := HBoxContainer.new()
+		var le := LineEdit.new()
+		le.text = str(args[i][0])
+		le.custom_minimum_size.x = 90
+		le.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		le.text_submitted.connect(_on_arg_renamed.bind(d, i))
+		le.focus_exited.connect(_on_arg_rename_focus.bind(le, d, i))
+		row.add_child(le)
+		var ob := OptionButton.new()
+		for t in NTBehaviorLibrary.VAR_TYPES:
+			ob.add_item(str(t).capitalize())
+			ob.set_item_icon(ob.item_count - 1, _color_icon(NTBehaviorLibrary.type_color(t)))
+		ob.select(maxi(NTBehaviorLibrary.VAR_TYPES.find(str(args[i][1])), 0))
+		ob.item_selected.connect(_on_arg_type_selected.bind(d, i))
+		row.add_child(ob)
+		var del := Button.new()
+		del.text = "✕"
+		del.tooltip_text = "Remove parameter"
+		del.pressed.connect(_on_arg_removed.bind(d, i))
+		row.add_child(del)
+		box.add_child(row)
+	var add := Button.new()
+	add.text = "+ Add Parameter"
+	add.pressed.connect(_on_arg_added.bind(d))
+	box.add_child(add)
+	return box
+
+
+func _on_arg_added(d: Dictionary) -> void:
+	var args: Array = d.params.get("_args", [])
+	var n := args.size() + 1
+	var name_try := "param%d" % n
+	while args.any(func(a): return str(a[0]) == name_try):
+		n += 1
+		name_try = "param%d" % n
+	args.append([name_try, "float"])
+	d.params["_args"] = args
+	_sync_event_args(d, "Add parameter")
+
+
+func _on_arg_removed(d: Dictionary, i: int) -> void:
+	var args: Array = d.params.get("_args", [])
+	if i < args.size():
+		args.remove_at(i)
+	_sync_event_args(d, "Remove parameter")
+
+
+func _on_arg_type_selected(idx: int, d: Dictionary, i: int) -> void:
+	var args: Array = d.params.get("_args", [])
+	if i < args.size():
+		args[i] = [args[i][0], NTBehaviorLibrary.VAR_TYPES[idx]]
+	_sync_event_args(d, "Parameter type")
+
+
+func _on_arg_renamed(text: String, d: Dictionary, i: int) -> void:
+	var args: Array = d.params.get("_args", [])
+	var new_name := text.strip_edges().replace(" ", "_")
+	if i >= args.size() or new_name == "" or new_name == str(args[i][0]):
+		return
+	if args.any(func(a): return str(a[0]) == new_name):
+		_status.text = "A parameter named \"%s\" already exists." % new_name
+		return
+	args[i] = [new_name, args[i][1]]
+	_sync_event_args(d, "Rename parameter")
+
+
+func _on_arg_rename_focus(le: LineEdit, d: Dictionary, i: int) -> void:
+	_on_arg_renamed(le.text, d, i)
+
+
+## Copies the Custom Event parameters to every Call node of that event,
+## drops wires that no longer fit and rebuilds the graph.
+func _sync_event_args(d: Dictionary, label: String) -> void:
+	var ev := str(d.params.get("nome", ""))
+	var args: Array = d.params.get("_args", [])
+	for id in _model:
+		var m: Dictionary = _model[id]
+		if m.type == "call_event" and str(m.params.get("evento", "")) == ev:
+			m.params["_args"] = args.duplicate(true)
+	_drop_invalid_connections()
+	_commit(label)
+	_open(_graph)
+
+
+func _on_call_event_selected(idx: int, d: Dictionary, opts: Array) -> void:
+	var ev := str(opts[idx])
+	d.params["evento"] = ev
+	var src := _custom_event_node(ev)
+	d.params["_args"] = (src.params.get("_args", []) as Array).duplicate(true) if not src.is_empty() else []
+	_drop_invalid_connections()
+	_commit("Choose event")
+	_open(_graph)
+
+
+## Removes wires whose pins no longer exist (after parameters change).
+func _drop_invalid_connections() -> void:
+	for c in _ge.get_connection_list():
+		var f := str(c.from_node)
+		var t := str(c.to_node)
+		if not _model.has(f) or not _model.has(t):
+			continue
+		var fd: Dictionary = _model[f]
+		var td: Dictionary = _model[t]
+		if int(c.from_port) >= NTBehaviorLibrary.right_pins(fd.type, fd.params).size() \
+				or int(c.to_port) >= NTBehaviorLibrary.left_pins(td.type, td.params).size():
+			_ge.disconnect_node(c.from_node, c.from_port, c.to_node, c.to_port)
+
+
+func _focus_node(id: String) -> void:
+	var gn := _ge.get_node_or_null(NodePath(id)) as GraphNode
+	if gn == null:
+		return
+	for c in _ge.get_children():
+		if c is GraphNode:
+			(c as GraphNode).selected = false
+	gn.selected = true
+	_ge.scroll_offset = (gn.position_offset + gn.size * 0.5) * _ge.zoom - _ge.size * 0.5
+
+
+func _focus_custom_event(event_name: String) -> void:
+	var d := _custom_event_node(event_name)
+	if not d.is_empty():
+		_focus_node(str(d.id))
 
 
 ## Hides default-value widgets of connected inputs and updates warnings.
@@ -707,6 +906,10 @@ func _after_structure_change() -> void:
 			warn = "Nothing is connected to the white input: this node never runs."
 		elif kind == NTBehaviorLibrary.KIND_PURE and not has_out.has(id):
 			warn = "Result not used."
+		if type == "call_event":
+			var ev := str(d.params.get("evento", ""))
+			if ev == "" or _custom_event_node(ev).is_empty():
+				warn = "Choose an existing Custom Event."
 		if type in VAR_NODE_TYPES:
 			var v := str(d.params.get("nome", ""))
 			if v == "" or not _vars.has(v):
@@ -738,7 +941,65 @@ func _build_vars_panel() -> Control:
 	box.add_child(r2)
 	_small(r2, "Get ▸", _add_var_node.bind("get_var"), "Adds a Get node for the selected variable")
 	_small(r2, "Set ▸", _add_var_node.bind("set_var"), "Adds a Set node for the selected variable")
+	var ev_title := Label.new()
+	ev_title.text = "Custom Events"
+	ev_title.add_theme_font_size_override("font_size", 15)
+	box.add_child(ev_title)
+	_events_list = ItemList.new()
+	_events_list.custom_minimum_size.y = 110
+	_events_list.tooltip_text = "Click: go to the event"
+	_events_list.item_selected.connect(_on_event_list_selected)
+	box.add_child(_events_list)
+	var r3 := HBoxContainer.new()
+	box.add_child(r3)
+	_small(r3, "+ Event", _add_custom_event, "New Custom Event")
+	_small(r3, "Call ▸", _add_call_for_selected_event, "Adds a Call node for the selected event")
 	return box
+
+
+func _refresh_events_list() -> void:
+	if _events_list == null:
+		return
+	_events_list.clear()
+	for ev in _custom_event_names():
+		var src := _custom_event_node(ev)
+		var args: Array = src.params.get("_args", [])
+		var parts := PackedStringArray()
+		for a in args:
+			parts.append("%s: %s" % [a[0], str(a[1]).capitalize()])
+		var sig := ", ".join(parts)
+		var idx := _events_list.add_item("⚡ %s(%s)" % [ev, sig])
+		_events_list.set_item_metadata(idx, ev)
+
+
+func _on_event_list_selected(idx: int) -> void:
+	_focus_custom_event(str(_events_list.get_item_metadata(idx)))
+
+
+func _add_custom_event() -> void:
+	if _graph == null:
+		return
+	var n := 1
+	while _custom_event_names().has("event_%d" % n):
+		n += 1
+	var pos := (_ge.scroll_offset + _ge.size * 0.5) / _ge.zoom - Vector2(130, 40)
+	var id := _add_block("custom_event", pos, {"nome": "event_%d" % n})
+	_commit("Add Custom Event")
+	_open(_graph)
+	_focus_node(id)
+
+
+func _add_call_for_selected_event() -> void:
+	var sel := _events_list.get_selected_items()
+	if sel.is_empty() or _graph == null:
+		_status.text = "Select a Custom Event in the list first."
+		return
+	var ev := str(_events_list.get_item_metadata(sel[0]))
+	var src := _custom_event_node(ev)
+	var pos := (_ge.scroll_offset + _ge.size * 0.5) / _ge.zoom - Vector2(100, 30)
+	_add_block("call_event", pos, {"evento": ev, "_args": (src.params.get("_args", []) as Array).duplicate(true)})
+	_commit("Add Call")
+	_open(_graph)
 
 
 func _small(parent: Control, text: String, cb: Callable, tip: String) -> void:
@@ -915,12 +1176,12 @@ func _compatible_pin(type: String, params: Dictionary) -> int:
 		return 0
 	var d := {"type": type, "params": params}
 	if _pending_dir == "from_output":
-		var pins := NTBehaviorLibrary.left_pins(type)
+		var pins := NTBehaviorLibrary.left_pins(type, params)
 		for i in pins.size():
 			if NTBehaviorLibrary.can_connect(_pending_type, _pin_type(d, true, i)):
 				return i
 	else:
-		var pins := NTBehaviorLibrary.right_pins(type)
+		var pins := NTBehaviorLibrary.right_pins(type, params)
 		for i in pins.size():
 			if NTBehaviorLibrary.can_connect(_pin_type(d, false, i), _pending_type):
 				return i
@@ -941,6 +1202,13 @@ func _fill_search(query: String = "") -> void:
 		if not entries.has(cat):
 			entries[cat] = []
 		entries[cat].append([def.title, NTBehaviorLibrary.describe(type), type, {}, def.kind])
+	# custom events: "Call X"
+	for ev in _custom_event_names():
+		var src := _custom_event_node(ev)
+		var ev_args: Array = (src.params.get("_args", []) as Array).duplicate(true)
+		if not entries.has("Events"):
+			entries["Events"] = []
+		entries["Events"].push_front(["Call %s" % ev, "Calls the Custom Event %s" % ev, "call_event", {"evento": ev, "_args": ev_args}, "exec"])
 	# variables: "Get X" / "Set X"
 	var var_names: Array = _vars.keys()
 	var_names.sort()
@@ -1280,6 +1548,7 @@ func _commit(label: String, merge := false) -> void:
 	_persist()
 	_after_structure_change()
 	_refresh_vars_list()
+	_refresh_events_list()
 	for inst in _instances:
 		if inst != self and is_instance_valid(inst):
 			inst.call("_reload_if", _graph)

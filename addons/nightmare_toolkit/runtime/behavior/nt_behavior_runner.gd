@@ -31,6 +31,7 @@ var _state := {}         # id -> internal state (DoOnce, Gate, FlipFlop)
 var _timers := {}
 var _steps := 0
 var _pure_depth := 0
+var _custom_timers := {}  # event name -> {"time": float, "left": float, "loop": bool}
 var _msg_layer: CanvasLayer
 var _msg_box: VBoxContainer
 
@@ -75,7 +76,7 @@ func _build() -> void:
 			continue
 		var fp: int = int(c.get("from_port", 0))
 		var tp: int = int(c.get("to_port", 0))
-		var outs := NTBehaviorLibrary.right_pins(_nodes[from].type)
+		var outs := NTBehaviorLibrary.right_pins(_nodes[from].type, _nodes[from].params)
 		if fp >= outs.size():
 			continue
 		if outs[fp][2] == "exec":
@@ -88,7 +89,7 @@ func _build() -> void:
 			if not _data_links.has(to):
 				_data_links[to] = {}
 			_data_links[to][tp] = [from, fp]
-	set_process(_events.has("on_update") or _events.has("on_timer"))
+	set_process(_events.has("on_update") or _events.has("on_timer") or not _custom_timers.is_empty())
 	set_physics_process(_events.has("on_anim_update") or _events.has("on_move_input"))
 
 
@@ -96,6 +97,8 @@ func _connect_character_signals() -> void:
 	if character == null:
 		return
 	_try_connect("jumped", func(): _fire("on_jump"))
+	_try_connect("body_entered", func(b: Node): _fire("on_body_entered", {"other": b}))
+	_try_connect("body_exited", func(b: Node): _fire("on_body_exited", {"other": b}))
 	_try_connect("landed", func(speed: float): _fire("on_landed", {"velocidade_queda": speed}, {"speed": speed}))
 	_try_connect("footstep", func(running: bool): _fire("on_footstep", {"correndo": running}))
 	_try_connect("died", func(): _fire("on_death"))
@@ -117,6 +120,7 @@ func _process(delta: float) -> void:
 	_steps = 0
 	if not enabled:
 		return
+	_tick_custom_timers(delta)
 	_fire("on_update", {"delta": delta})
 	for n in _events.get("on_timer", []):
 		var id: String = n.id
@@ -161,13 +165,63 @@ func _unhandled_input(event: InputEvent) -> void:
 
 # --- Public API --------------------------------------------------------------
 
-## Triggers the "Custom Event" nodes with this name (with optional value).
-func send_event(event_name: StringName, value: Variant = null) -> void:
+## Triggers the Custom Event nodes with this name.
+## `args` = {parameter name: value} for Custom Events with parameters.
+func send_event(event_name: StringName, value: Variant = null, args: Dictionary = {}) -> void:
 	event_received.emit(event_name, value)
 	for n in _events.get("on_custom", []):
 		if StringName(str(n.params.get("nome", ""))) == event_name:
 			_set_outputs(n.id, {"valor": value})
 			_go(n.id, "then")
+	for n in _events.get("custom_event", []):
+		if StringName(str(n.params.get("nome", ""))) != event_name:
+			continue
+		var outs := {}
+		var defs: Array = n.params.get("_args", [])
+		for i in defs.size():
+			var pname := str(defs[i][0])
+			var ptype := str(defs[i][1])
+			var v: Variant = args.get(pname, value if i == 0 and args.is_empty() else null)
+			outs[pname] = NTBehaviorLibrary.convert_to(v, ptype) if v != null else NTBehaviorLibrary.default_for_type(ptype)
+		_set_outputs(n.id, outs)
+		_go(n.id, "then")
+
+
+## Calls a Custom Event after `seconds` (like Set Timer by Event).
+func set_event_timer(event_name: String, seconds: float, looping: bool = false) -> void:
+	_custom_timers[event_name] = {"time": maxf(seconds, 0.01), "left": maxf(seconds, 0.01), "loop": looping}
+	set_process(true)
+
+
+func clear_event_timer(event_name: String) -> void:
+	_custom_timers.erase(event_name)
+
+
+func _tick_custom_timers(delta: float) -> void:
+	if _custom_timers.is_empty():
+		return
+	for ev in _custom_timers.keys():
+		var t: Dictionary = _custom_timers[ev]
+		t.left = float(t.left) - delta
+		if float(t.left) <= 0.0:
+			if bool(t.loop):
+				t.left = float(t.left) + float(t.time)
+			else:
+				_custom_timers.erase(ev)
+			send_event(StringName(str(ev)))
+
+
+## The Behavior runner of a node (the node itself or a child runner).
+func _runner_of(node: Variant) -> Node:
+	if not node is Node or not is_instance_valid(node):
+		return null
+	var n := node as Node
+	if n.has_method("send_event") and n.has_method("get_var"):
+		return n
+	for c in n.get_children():
+		if c.has_method("send_event") and c.has_method("get_var"):
+			return c
+	return null
 
 
 func get_var(var_name: String, default: Variant = null) -> Variant:
@@ -212,7 +266,7 @@ func _set_outputs(id: String, outs: Dictionary) -> void:
 	if not _cache.has(id):
 		_cache[id] = {}
 	for k in outs:
-		var idx := NTBehaviorLibrary.right_index(type, k)
+		var idx := NTBehaviorLibrary.right_index(type, k, _nodes[id].params)
 		if idx >= 0:
 			_cache[id][idx] = outs[k]
 
@@ -221,7 +275,7 @@ func _set_outputs(id: String, outs: Dictionary) -> void:
 func _go(id: String, out_name: String) -> void:
 	if not _nodes.has(id):
 		return
-	var port := NTBehaviorLibrary.right_index(_nodes[id].type, out_name)
+	var port := NTBehaviorLibrary.right_index(_nodes[id].type, out_name, _nodes[id].params)
 	if port < 0 or not _exec_links.has(id) or not _exec_links[id].has(port):
 		return
 	for link in _exec_links[id][port]:
@@ -232,10 +286,10 @@ func _go(id: String, out_name: String) -> void:
 func _in(id: String, pin_name: String) -> Variant:
 	var n: Dictionary = _nodes[id]
 	var type: String = n.type
-	var idx := NTBehaviorLibrary.left_index(type, pin_name)
+	var idx := NTBehaviorLibrary.left_index(type, pin_name, n.params)
 	if idx < 0:
 		return n.params.get(pin_name)
-	var pin: Array = NTBehaviorLibrary.left_pins(type)[idx]
+	var pin: Array = NTBehaviorLibrary.left_pins(type, n.params)[idx]
 	var ptype: String = pin[2]
 	var v: Variant
 	var link = _data_links.get(id, {}).get(idx)
@@ -269,7 +323,7 @@ func _exec(id: String, in_port: int = 0) -> void:
 	var n: Dictionary = _nodes[id]
 	var type: String = n.type
 	var p: Dictionary = n.params
-	var lpins := NTBehaviorLibrary.left_pins(type)
+	var lpins := NTBehaviorLibrary.left_pins(type, p)
 	var in_name: String = lpins[in_port][0] if in_port < lpins.size() else "exec"
 	if debug_log:
 		print("[Behavior] ", NTBehaviorLibrary.get_def(type).get("title", type), " (", id, ")")
@@ -358,6 +412,29 @@ func _exec(id: String, in_port: int = 0) -> void:
 			_go(id, _state_name(int(c.get("state")) if c and c.get("state") != null else -1))
 		"random":
 			_go(id, "a" if randf() * 100.0 < float(_in(id, "chance_a")) else "b")
+		"is_valid_branch":
+			var o = _in(id, "alvo")
+			_go(id, "valid" if o is Object and is_instance_valid(o) else "invalid")
+		"call_event":
+			var ev := StringName(str(p.get("evento", "")))
+			var args := {}
+			for a in p.get("_args", []):
+				args[str(a[0])] = _in(id, "arg_" + str(a[0]))
+			var target = _in(id, "alvo")
+			var other := _runner_of(target)
+			if other:
+				other.call("send_event", ev, null, args)
+			elif bool(p.get("global", false)):
+				get_tree().call_group(GROUP, "send_event", ev, null, args)
+			else:
+				send_event(ev, null, args)
+			_go(id, "then")
+		"set_timer":
+			set_event_timer(str(_in(id, "evento")), float(_in(id, "tempo")), bool(_in(id, "loop")))
+			_go(id, "then")
+		"clear_timer":
+			clear_event_timer(str(_in(id, "evento")))
+			_go(id, "then")
 		# --- Variables ---
 		"set_var":
 			var var_name := str(p.get("nome", ""))
@@ -435,7 +512,7 @@ func _eval_inner(id: String, port: int) -> Variant:
 	var n: Dictionary = _nodes[id]
 	var type: String = n.type
 	var p: Dictionary = n.params
-	var outs := NTBehaviorLibrary.right_pins(type)
+	var outs := NTBehaviorLibrary.right_pins(type, p)
 	var out_name: String = outs[port][0] if port < outs.size() else "r"
 	var c := character
 	match type:
@@ -472,6 +549,62 @@ func _eval_inner(id: String, port: int) -> Variant:
 			return randf_range(float(_in(id, "min")), float(_in(id, "max")))
 		"random_int":
 			return randi_range(int(_in(id, "min")), int(_in(id, "max")))
+		"sin":
+			return sin(deg_to_rad(float(_in(id, "a"))))
+		"cos":
+			return cos(deg_to_rad(float(_in(id, "a"))))
+		"pow":
+			return pow(float(_in(id, "a")), float(_in(id, "b")))
+		"sqrt":
+			return sqrt(maxf(float(_in(id, "a")), 0.0))
+		"floor":
+			return int(floorf(float(_in(id, "a"))))
+		"ceil":
+			return int(ceilf(float(_in(id, "a"))))
+		"sign":
+			return signf(float(_in(id, "a")))
+		"map_range":
+			var in_a := float(_in(id, "in_min"))
+			var in_b := float(_in(id, "in_max"))
+			var t := 0.0 if is_equal_approx(in_a, in_b) else clampf(inverse_lerp(in_a, in_b, float(_in(id, "valor"))), 0.0, 1.0)
+			return lerpf(float(_in(id, "out_min")), float(_in(id, "out_max")), t)
+		"in_range":
+			var v := float(_in(id, "valor"))
+			return v >= float(_in(id, "min")) and v <= float(_in(id, "max"))
+		"nearly_equal":
+			return absf(float(_in(id, "a")) - float(_in(id, "b"))) <= absf(float(_in(id, "tol")))
+		"vec_lerp":
+			return (_in(id, "a") as Vector3).lerp(_in(id, "b") as Vector3, float(_in(id, "t")))
+		"vec_dot":
+			return (_in(id, "a") as Vector3).dot(_in(id, "b") as Vector3)
+		"str_contains":
+			return str(_in(id, "a")).contains(str(_in(id, "b")))
+		"str_length":
+			return str(_in(id, "a")).length()
+		"reroute":
+			return _in(id, "v")
+		"get_player":
+			return NTUtil.player(self)
+		"get_input_axis":
+			var neg := StringName(str(p.get("negativo", "")))
+			var pos := StringName(str(p.get("positivo", "")))
+			var value := 0.0
+			if InputMap.has_action(pos):
+				value += Input.get_action_strength(pos)
+			if InputMap.has_action(neg):
+				value -= Input.get_action_strength(neg)
+			return value
+		"get_var_on":
+			var other := _runner_of(_in(id, "alvo"))
+			return other.call("get_var", str(_in(id, "nome"))) if other else null
+		"get_distance_to":
+			var a = _in(id, "a")
+			var b = _in(id, "b")
+			if not a is Node3D:
+				a = c
+			if a is Node3D and b is Node3D and is_instance_valid(a) and is_instance_valid(b):
+				return (a as Node3D).global_position.distance_to((b as Node3D).global_position)
+			return 0.0
 		"to_float":
 			return NTBehaviorLibrary.convert_to(_in(id, "valor"), "float")
 		"to_int":
@@ -795,6 +928,14 @@ func _do_action(id: String, type: String, p: Dictionary) -> Dictionary:
 				var arg = _in(id, "argumento")
 				var res = t.call(m) if arg == null or str(arg) == "" else t.call(m, arg)
 				return {"resultado": res}
+		"set_var_on":
+			var other := _runner_of(_in(id, "alvo"))
+			if other:
+				other.call("set_var", str(_in(id, "nome")), _in(id, "valor"))
+		"destroy_node":
+			var t = _in(id, "alvo")
+			if t is Node and is_instance_valid(t) and t != get_tree().root:
+				(t as Node).queue_free()
 		"set_visible":
 			var t := _resolve_target(_in(id, "alvo"))
 			if t and "visible" in t:

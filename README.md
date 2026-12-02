@@ -151,21 +151,34 @@ Open it from the **Behavior** bottom panel or the Configurator tab.
 ### Nodes
 | Category | Nodes |
 |---|---|
-| **Events** | Event BeginPlay, Event Tick (Delta), Every X Seconds, Input Action Pressed/Released, On Jumped, On Landed (Fall Speed), On Footstep, On State Changed, On Hidden/Unhidden, On Death, On Respawn, Custom Event / Call Custom Event (with value) |
-| **Flow Control** | **Branch**, **Sequence** (Then 0–3), **FlipFlop**, **ForLoop**, **ForEachLoop**, **WhileLoop**, **Delay**, **DoOnce** (with Reset), **Gate** (Enter/Open/Close/Toggle), **Switch on Int / String / Character State**, Random Branch, Quick Condition |
+| **Events** | Event BeginPlay, Event Tick (Delta), Every X Seconds, Input Action Pressed/Released, On Jumped, On Landed (Fall Speed), On Footstep, On State Changed, On Hidden/Unhidden, On Death, On Respawn, **On Body Entered/Exited (Overlap)**, **Custom Event (typed parameters)**, **Call Custom Event**, **Set Timer by Event**, Clear Timer, Send Event (by name) |
+| **Flow Control** | **Branch**, **Is Valid (Branch)**, **Sequence** (Then 0–3), **FlipFlop**, **ForLoop**, **ForEachLoop**, **WhileLoop**, **Delay**, **DoOnce** (with Reset), **Gate** (Enter/Open/Close/Toggle), **Switch on Int / String / Character State**, Random Branch, Quick Condition |
 | **Variables** | **Get / Set** (from the **My Variables** panel), Increment Variable, Get/Set Global Flag |
-| **Math** | Add, Subtract, Multiply, Divide, Modulo, Min, Max, Absolute, Round, Clamp, Lerp, Random Float/Integer, To Float, To Integer |
-| **Logic** | == != > < >= <=, **AND, OR, XOR, NOT**, Select |
-| **Vectors** | Make/Break Vector, Vector + − ×, Length, Distance, Normalize, Make/Break Rotator, Get Forward Vector, Make/Break Transform |
+| **Math** | Add, Subtract, Multiply, Divide, Modulo, Min, Max, Absolute, Round, Floor, Ceil, Sign, Power, Square Root, Sin, Cos, Clamp, Lerp, **Map Range Clamped**, Random Float/Integer, To Float, To Integer |
+| **Logic** | == != > < >= <=, **AND, OR, XOR, NOT**, In Range, Nearly Equal, Select |
+| **Vectors** | Make/Break Vector, Vector + − ×, Vector Lerp, Dot Product, Length, Distance, Normalize, Make/Break Rotator, Get Forward Vector, Make/Break Transform |
 | **Arrays** | Make Array, Length, Get, Contains, Add, Remove, Clear |
-| **Text** | Append, To String, To Name, To Text, Format Text |
-| **Character** | Self, Get Velocity/Speed/Location/Rotation/Transform, Is On Floor/Falling/Crouching/Hidden, Get Character State, Is Input Action Pressed, Set Location, Set Transform, Set Hidden, Set Input Enabled, Set Respawn Point, Kill Character |
+| **Text** | Append, String Contains, String Length, To String, To Name, To Text, Format Text |
+| **Character** | Self, **Get Player Character**, **Get Input Axis**, Get Velocity/Speed/Location/Rotation/Transform, Is On Floor/Falling/Crouching/Hidden, Get Character State, Is Input Action Pressed, Set Location, Set Transform, Set Hidden, Set Input Enabled, Set Respawn Point, Kill Character |
 | **Movement** | On Ledge Grabbed, On Climbed Up, On Ledge Released, Climb Up, Drop From Ledge, Try Grab Ledge, Is Hanging, Get Ledge Point, **Input Axis Move** (event with Axis X/Y and World Direction), **Add Movement Input**, Add Movement Input (Axes), **Jump**, Launch Jump (Force), **Set Running**, **Set Crouching**, **Launch Character**, Set Velocity, Stop Movement Immediately, Face Direction, Set Speeds, Set Gravity Scale, **Set Built-in Input Enabled**, Get Movement Input, Is Moving, Is Running, **Is Pushing**, **Is Pulling**, Get Grabbed Object, **Set Grabbing**, Get Facing Direction |
 | **Animation** | Set Material Slot, Set Material Slot Color, Get Material Slot Count, Event Update Animation, On Animation State Changed, Get Animation State, Play/Stop Animation State, Play Animation, Set Animation Play Rate, Attach to/Detach from Socket |
 | **Camera** | Camera Shake, Set Camera Shake Enabled, Stop Camera Shake, Camera Focus On, Camera Release Focus, Set/Reset Camera Framing |
 | **Effects** | Print String, Make Noise, Play Sound, Spawn Scene |
-| **Advanced** | Get Node by Path, Is Valid, Get/Set Property, Call Function, Set Visibility |
-| **Organization** | Comment |
+| **Advanced** | Get Node by Path, Is Valid, **Get/Set Variable (Other Graph)**, **Destroy Node**, Get Distance To, Get/Set Property, Call Function, Set Visibility |
+| **Organization** | Comment, **Reroute** |
+
+### Custom Events with parameters
+1. Side panel → **Custom Events → + Event**, or search "Custom Event".
+2. Name it and click **+ Add Parameter**. Each parameter has a name and a type (Boolean, Integer, Float, Vector, Object...) and becomes an **output pin** of the event.
+3. Call it with **Call Custom Event**: pick the event in the list (or search "Call event_name") and it gets one **input pin per parameter**. **→** jumps to the event.
+   - **Target** (Object): calls the event on another object's graph (the object itself or its Behavior child).
+   - **Call on all graphs**: broadcasts to every graph.
+4. **Set Timer by Event** calls a Custom Event after N seconds, optionally looping. **Clear Timer** stops it.
+5. From code: `runner.send_event("take_damage", null, {"amount": 10.0})`.
+
+Renaming the event or changing its parameters updates every Call node automatically; wires to removed parameters are dropped. The starter graph has an example: `take_damage(amount: Float)`, called after a hard landing.
+
+The Behavior Graph also works on **level objects**. Add a Behavior node (dock → *Add Behavior to Selected*) to an Area3D, door or platform and use **On Body Entered/Exited**, **Get Player Character**, **Destroy Node**, **Get/Set Variable (Other Graph)** and **Call Custom Event** with a Target.
 
 ### Editor features
 - **My Variables** panel: create typed variables (Boolean, Integer, Float, Vector...), then use **Get ▸** / **Set ▸** or search "Get name".
