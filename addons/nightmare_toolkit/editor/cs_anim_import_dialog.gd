@@ -19,7 +19,8 @@ var _ch: Node
 var _entries: Array = []  # [{anim, name, file, matched, total, loop, include}]
 var _tree: Tree
 var _owner_label: Label
-var _in_place: CheckBox
+var _root_mode: OptionButton
+const ALL_AXES_HINTS := ["climb", "vault", "hang", "mantle", "ledge", "braced", "tocrouch", "jumpover", "scale"]
 var _rot_only: CheckBox
 var _keep_hips_height: CheckBox
 var _auto_states: CheckBox
@@ -84,7 +85,19 @@ func _init() -> void:
 	_tree.item_edited.connect(_on_item_edited)
 	vb.add_child(_tree)
 
-	_in_place = _check(vb, "In place: the hips do not move forward by themselves (CharacterSystem moves the character by code)", true)
+	var rrow := HBoxContainer.new()
+	vb.add_child(rrow)
+	var rl := Label.new()
+	rl.text = "Root motion (hips moving the character):"
+	rrow.add_child(rl)
+	_root_mode = OptionButton.new()
+	_root_mode.add_item("Auto: climb/vault/hang = remove all, others = remove horizontal")
+	_root_mode.add_item("Remove horizontal only (X, Z) — in place")
+	_root_mode.add_item("Remove all axes (X, Y, Z)")
+	_root_mode.add_item("Keep root motion")
+	_root_mode.select(0)
+	_root_mode.tooltip_text = "The CharacterSystem moves the body by code. If the animation also moves the hips, the character slides or floats (e.g. Mixamo climbs have no \"In Place\" option)."
+	rrow.add_child(_root_mode)
 	_rot_only = _check(vb, "Bone rotations only (recommended if the animation comes from another character/size)", true)
 	_keep_hips_height = _check(vb, "Keep hips up/down motion (uncheck if the character sinks into the floor or floats)", true)
 	_auto_states = _check(vb, "Create/fill animation states automatically by name", true)
@@ -416,7 +429,7 @@ func _do_import() -> void:
 	var used := {}
 	for e in chosen:
 		var a := (e.anim as Animation).duplicate(true) as Animation
-		_apply_options(a, skel)
+		_apply_options(a, skel, str(e.name))
 		a.loop_mode = Animation.LOOP_LINEAR if e.loop else Animation.LOOP_NONE
 		var nm: String = e.name
 		var k := 2
@@ -455,7 +468,16 @@ func _own(n: Node, root: Node) -> void:
 
 
 ## "In place" and "rotations only" options.
-func _apply_options(a: Animation, skel: Skeleton3D) -> void:
+func _apply_options(a: Animation, skel: Skeleton3D, anim_name: String = "") -> void:
+	# root motion mode: 0 auto, 1 horizontal, 2 all axes, 3 keep
+	var mode := _root_mode.selected
+	var lock_all := mode == 2
+	if mode == 0:
+		var simple := anim_name.to_lower().replace(" ", "").replace("_", "")
+		for h in ALL_AXES_HINTS:
+			if simple.contains(h):
+				lock_all = true
+				break
 	var hips_names := {}
 	for i in skel.get_bone_count():
 		if skel.get_bone_parent(i) == -1 or _norm(skel.get_bone_name(i)) in ["hips", "pelvis", "root"]:
@@ -471,11 +493,11 @@ func _apply_options(a: Animation, skel: Skeleton3D) -> void:
 		if is_hips and t == Animation.TYPE_POSITION_3D and not _keep_hips_height.button_pressed:
 			a.remove_track(i)
 			continue
-		if _in_place.button_pressed and is_hips and t == Animation.TYPE_POSITION_3D and a.track_get_key_count(i) > 0:
+		if mode != 3 and is_hips and t == Animation.TYPE_POSITION_3D and a.track_get_key_count(i) > 0:
 			var first: Vector3 = a.track_get_key_value(i, 0)
 			for k in a.track_get_key_count(i):
 				var v: Vector3 = a.track_get_key_value(i, k)
-				a.track_set_key_value(i, k, Vector3(first.x, v.y, first.z))
+				a.track_set_key_value(i, k, Vector3(first.x, first.y if lock_all else v.y, first.z))
 
 
 # --- UI util -----------------------------------------------------------------

@@ -95,3 +95,59 @@ static func summary(r: Dictionary) -> String:
 	if r.skipped_libs > 0:
 		s += " %d library(ies) inside imported model files were left untouched." % r.skipped_libs
 	return s
+
+
+## Root bone(s) of the skeleton that carry root motion (hips/pelvis/root).
+static func root_motion_bones(skel: Skeleton3D) -> Dictionary:
+	var out := {}
+	if skel == null:
+		return out
+	for i in skel.get_bone_count():
+		var nb := norm_bone(skel.get_bone_name(i))
+		if skel.get_bone_parent(i) == -1 or nb in ["hips", "pelvis", "root"]:
+			out[skel.get_bone_name(i)] = true
+	return out
+
+
+## Removes root motion from an animation: the hips/root position keys are
+## locked to their first value on the chosen axes.
+## mode 0 = horizontal only (X, Z: no walking forward)
+## mode 1 = all axes (X, Y, Z: no rising either, for climbs/vaults)
+## Returns the number of tracks changed.
+static func remove_root_motion(anim: Animation, skel: Skeleton3D, mode: int) -> int:
+	if anim == null:
+		return 0
+	var roots := root_motion_bones(skel)
+	var changed := 0
+	for i in anim.get_track_count():
+		if anim.track_get_type(i) != Animation.TYPE_POSITION_3D or anim.track_get_key_count(i) == 0:
+			continue
+		var bone := anim.track_get_path(i).get_concatenated_subnames()
+		if roots.is_empty():
+			var nb := norm_bone(bone)
+			if not nb in ["hips", "pelvis", "root"]:
+				continue
+		elif not roots.has(bone):
+			continue
+		var first: Vector3 = anim.track_get_key_value(i, 0)
+		for k in anim.track_get_key_count(i):
+			var v: Vector3 = anim.track_get_key_value(i, k)
+			var nv := Vector3(first.x, v.y if mode == 0 else first.y, first.z)
+			anim.track_set_key_value(i, k, nv)
+		changed += 1
+	return changed
+
+
+## Saves the library that holds `anim_name` (if it is a separate file).
+## Returns "" on success or an explanation.
+static func save_animation_library(ap: AnimationPlayer, anim_name: StringName) -> String:
+	var lib_name := ap.find_animation_library(ap.get_animation(anim_name))
+	var lib := ap.get_animation_library(lib_name)
+	if lib == null:
+		return "library not found"
+	var path := lib.resource_path
+	if path == "" or (path.contains("::") and (path.get_slice("::", 0).ends_with(".tscn") or path.get_slice("::", 0).ends_with(".scn"))):
+		return ""  # embedded in the scene: saved with the scene (Ctrl+S)
+	if path.contains("::"):
+		return "this animation lives inside an imported model file and can't be changed permanently: import it with \"📥 Import Animations\" first"
+	return "" if ResourceSaver.save(lib, path) == OK else "could not save " + path

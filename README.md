@@ -108,6 +108,9 @@ Each slot has a number (`#0`, `#1`...) that is used **in game** by the graph nod
   - shows bone compatibility (`65/65 ✔`);
   - options: in place, rotations only, keep hips height, auto-create states;
   - saves to `<name>_animations.res`.
+- **Root motion:** Mixamo animations without *In Place* (e.g. climbs) move the hips. Because the CharacterSystem also moves the body, the character floats or slides. To fix it:
+  - on an imported animation: select its state → **Root Motion → Remove Horizontal (XZ)** for walk/run/push, or **Remove All (XYZ)** for climb/vault/hang. The animation file is saved;
+  - when importing: *Root motion* = **Auto** removes all axes from climb/vault/hang animations and the horizontal axes from the others.
 - **🔧 Fix Animation Tracks:** if you see `couldn't resolve track` warnings (for example after swapping or renaming the model), this rebinds every animation to the current skeleton and removes tracks of bones the skeleton doesn't have. It also runs automatically when you swap the model or click *Reconnect to Skeleton*.
 - **Sockets:** attach objects to bones.
   1. Click **+ New Socket**.

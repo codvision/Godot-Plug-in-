@@ -519,10 +519,46 @@ func _state_details(st: CSAnimState) -> void:
 	_add_slider(st, "blend_time", "Blend time (s)", 0.0, 2.0, 0.01)
 	_add_check(st, "play_to_end", "Play to the end before switching")
 
+	if st.animation != &"":
+		_section(_details, "Root Motion")
+		_hint("If the character floats or slides during this animation (e.g. Mixamo climbs without \"In Place\"), remove the hips motion: the CharacterSystem already moves the body.")
+		var rrow := HBoxContainer.new()
+		_details.add_child(rrow)
+		var xz := Button.new()
+		xz.text = "Remove Horizontal (XZ)"
+		xz.tooltip_text = "Locks the hips forward/sideways motion (walk, run, push...)."
+		xz.pressed.connect(_remove_root_motion.bind(st, 0))
+		rrow.add_child(xz)
+		var xyz := Button.new()
+		xyz.text = "Remove All (XYZ)"
+		xyz.tooltip_text = "Locks the hips motion on every axis (climb, vault, hang)."
+		xyz.pressed.connect(_remove_root_motion.bind(st, 1))
+		rrow.add_child(xyz)
+
 	if st.condition == "manual":
 		_hint("Manual state: plays when you ask.\n• In the Behavior Graph: node \"Play Animation State\" → \"%s\" (and \"Stop Animation State\").\n• In code: character.play_anim_state(\"%s\")." % [st.state_name, st.state_name])
 	elif st.condition == "always":
 		_hint("\"Always\" works as a fallback: keep it last in the list.")
+
+
+func _remove_root_motion(st: CSAnimState, mode: int) -> void:
+	var ap := _anim_player()
+	if ap == null or not ap.has_animation(st.animation):
+		_status.text = "Animation not found."
+		return
+	var anim := ap.get_animation(st.animation)
+	var n: int = AnimTools.remove_root_motion(anim, _skeleton(), mode)
+	if n == 0:
+		_status.text = "No hips/root position track found in \"%s\"." % st.animation
+		return
+	var err: String = AnimTools.save_animation_library(ap, st.animation)
+	if EditorInterface.has_method("mark_scene_as_unsaved"):
+		EditorInterface.call("mark_scene_as_unsaved")
+	_refresh_preview()
+	if err != "":
+		_status.text = "Root motion removed in memory, but %s." % err
+	else:
+		_status.text = "Root motion removed from \"%s\" (%s). Save the scene (Ctrl+S)." % [st.animation, "X, Z" if mode == 0 else "X, Y, Z"]
 
 
 func _on_state_anim_selected(idx: int, st: CSAnimState, ob: OptionButton) -> void:
